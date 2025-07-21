@@ -227,15 +227,39 @@ class Parser
     };
   }
 
-  function parseComplexType():ComplexType
+  /**
+   * @param checkForArrow Ignore this argument
+   */
+  function parseComplexType(checkForArrow:Bool = true):ComplexType
   {
     final pos:Position = curToken.pos;
+    var type:ComplexType;
+
     switch (curToken.token)
     {
-      case TKIdent(_):
+      case TKIdent(name):
         var maxPos:Int = pos.max;
         var typePack:Array<String> = [];
-        while (true)
+        var typeVarName:Null<String> = null;
+        var startLoop:Bool = false;
+        nextToken();
+        if (maybe(TKColon))
+        {
+          nextToken();
+          typeVarName = name;
+          startLoop = true;
+        }
+        else
+        {
+          typePack.push(name);
+          if (maybe(TKDot))
+          {
+            nextToken();
+            startLoop = true;
+          }
+        }
+
+        while (startLoop)
         {
           switch (curToken.token)
           {
@@ -266,12 +290,14 @@ class Parser
           nextToken();
         }
 
-        return makeComplexType(TPath(
+        type = makeComplexType(TPath(
           {
             pack: typePack,
             name: typeName,
             params: typeParams
           }), pos.min, maxPos);
+
+        if (typeVarName != null) type = makeComplexType(TNamed(typeVarName, type), type.pos.min, type.pos.max);
 
       case TKBrOpen:
         nextToken();
@@ -351,11 +377,67 @@ class Parser
         var maxPos:Int = curToken.pos.max;
         nextToken();
 
-        return makeComplexType(TAnonymous(fields), pos.min, maxPos);
+        type = makeComplexType(TAnonymous(fields), pos.min, maxPos);
+
+      case TKPOpen:
+        nextToken();
+        var args:Array<ComplexType> = [];
+        var hasMultipleTypes:Bool = false;
+        var hasNamedArg:Bool = false;
+        while (true)
+        {
+          var arg:ComplexType = parseComplexType();
+          args.push(arg);
+          if (!maybe(TKComma)) break;
+          nextToken();
+          hasMultipleTypes = true;
+        }
+        ensure(TKPClosed);
+        nextToken();
+
+        if (hasMultipleTypes || hasNamedArg)
+        {
+          if (!maybe(TKArrow)) error('Expected a function type: Expected "->" but got ${curToken.token}', curToken.pos);
+          nextToken();
+          var ret:ComplexType = parseComplexType(false);
+          return makeComplexType(TFunction(args, ret), pos.min, ret.pos.max);
+        }
+
+        type = makeComplexType(TParent(args[0]), pos.min, args[0].pos.max);
+
+      case TKQuestion:
+        var innerType:ComplexType = parseComplexType();
+        type = makeComplexType(TOptional(innerType), pos.min, innerType.pos.max);
 
       default:
-        return error('TODO', curToken.pos);
+        return error('Unexpected token ${curToken.token}', pos);
     }
+
+    if (checkForArrow && maybe(TKArrow))
+    {
+      nextToken();
+      var args:Array<ComplexType> = [type];
+      while (true)
+      {
+        var arg:ComplexType = parseComplexType(false);
+        args.push(arg);
+        if (!maybe(TKArrow)) break;
+        nextToken();
+      }
+      var ret:ComplexType = args.pop();
+      return makeComplexType(TFunction(args, ret), pos.min, ret.pos.max);
+    }
+    else
+    {
+      switch (type.type)
+      {
+        case TOptional(_):
+          error('Optional type not allowed here', type.pos);
+        default:
+      }
+    }
+
+    return type;
   }
 
   function parseMetadata():Metadata

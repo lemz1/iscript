@@ -10,7 +10,6 @@ typedef Position =
 enum TokenDef
 {
   TKEof;
-  TKArrow;
   TKPOpen;
   TKPClosed;
   TKBkOpen;
@@ -23,6 +22,8 @@ enum TokenDef
   TKSemicolon;
   TKQuestion;
   TKQuestionDot;
+  TKArrow;
+  TKEqualsArrow;
   TKInt(value:Int);
   TKFloat(value:Float);
   TKString(value:String, isFormatted:Bool);

@@ -249,14 +249,19 @@ class Lexer
           return make(TKArrow, startPos);
         }
 
+        if (firstChar == '='.code && curChar == '>'.code)
+        {
+          nextChar();
+          return make(TKEqualsArrow, startPos);
+        }
+
         if (curChar == '='.code
           || (firstChar == '+'.code && curChar == '+'.code)
           || (firstChar == '-'.code && curChar == '-'.code)
           || (firstChar == '>'.code && curChar == '>'.code)
           || (firstChar == '<'.code && curChar == '<'.code)
           || (firstChar == '&'.code && curChar == '&'.code)
-          || (firstChar == '|'.code && curChar == '|'.code)
-          || (firstChar == '='.code && curChar == '>'.code))
+          || (firstChar == '|'.code && curChar == '|'.code))
         {
           var secondChar:Int = curChar;
           nextChar();
@@ -268,11 +273,8 @@ class Lexer
             var thirdChar:Int = curChar;
             nextChar();
             if (thirdChar == '>'.code && curChar == '='.code) nextChar();
-            else if (!isSpace()) error('Unexpected ${String.fromCharCode(curChar)}', startPos, pos);
           }
-          else if (!isSpace()) error('Unexpected ${String.fromCharCode(curChar)}', startPos, pos);
         }
-        else if (!isSpace()) error('Unexpected ${String.fromCharCode(curChar)}', startPos, pos);
 
         return make(TKOp(source.substring(startPos, pos)), startPos);
 
