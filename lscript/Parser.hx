@@ -1,0 +1,505 @@
+package lscript;
+
+import utest.utils.Macro;
+import lscript.Expr;
+
+using StringTools;
+
+class Parser
+{
+  static final BINOP_PRECEDENCE:Map<String, Int> = [
+    '=' => 1,
+    '+=' => 1,
+    '-=' => 1,
+    '*=' => 1,
+    '/=' => 1,
+    '%=' => 1,
+    '<<=' => 1,
+    '>>=' => 1,
+    '>>>=' => 1,
+    '|=' => 1,
+    '&=' => 1,
+    '^=' => 1,
+    '??=' => 1,
+    '=>' => 1,
+    '??' => 2,
+    '||' => 3,
+    '&&' => 4,
+    '...' => 5,
+    '==' => 6,
+    '!=' => 6,
+    '>' => 6,
+    '<' => 6,
+    '>=' => 6,
+    '<=' => 6,
+    '|' => 7,
+    '^' => 7,
+    '&' => 7,
+    '<<' => 8,
+    '>>' => 8,
+    '>>>' => 8,
+    '+' => 10,
+    '-' => 10,
+    '*' => 11,
+    '/' => 11,
+    '%' => 12,
+    'is' => 13,
+  ];
+
+  static final RIGHT_ASSOCIATIVE:Array<String> = [
+    '=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '>>>=', '|=', '&=', '^=', '??=', '=>', '??'
+  ];
+
+  var source:String;
+  var origin:String;
+
+  var lexer:Lexer;
+  var curToken:Token;
+
+  public function new() {}
+
+  /**
+   * Parse the given source code and return an expression.
+   * @param source The source code to parse.
+   * @throws ParserError If an error occurs during parsing.
+   * @param origin The origin for error reporting, defaults to 'LScript'.
+   * @return Expr
+   */
+  public function parse(source:String, origin:String = 'LScript'):Expr
+  {
+    this.source = source;
+    this.origin = origin;
+
+    lexer = new Lexer(source, origin);
+    var exprs:Array<Expr> = [];
+
+    nextToken();
+    while (curToken.token != TKEof)
+    {
+      var expr:Expr = parseExpr();
+      exprs.push(expr);
+    }
+
+    if (exprs.length == 0) return makeExpr(EBlock(exprs), 0, 0);
+    else
+      return makeExpr(EBlock(exprs), exprs[0].pos.min, exprs[exprs.length - 1].pos.max);
+  }
+
+  function parseExpr():Expr
+  {
+    var leftHandSide:Expr = parsePrimary();
+
+    return parseBinop(0, leftHandSide);
+  }
+
+  function parsePrimary():Expr
+  {
+    final pos:Position = curToken.pos;
+    switch (curToken.token)
+    {
+      case TKInt(value):
+        nextToken();
+        return makeExpr(EConst(CInt(value)), pos.min, pos.max);
+
+      case TKFloat(value):
+        nextToken();
+        return makeExpr(EConst(CFloat(value)), pos.min, pos.max);
+
+      case TKString(value, isFormatted):
+        nextToken();
+        return makeExpr(EConst(CString(value)), pos.min, pos.max);
+
+      case TKIdent(_):
+        return parseIdent();
+
+      default:
+        return error('Unexpected token ${curToken.token}', pos);
+    }
+  }
+
+  function parseIdent():Expr
+  {
+    final pos:Position = curToken.pos;
+    final name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected identifier, but found ${curToken.token}', curToken.pos);
+    };
+    switch (name)
+    {
+      case 'true':
+        nextToken();
+        return makeExpr(EConst(CBool(true)), pos.min, pos.max);
+
+      case 'false':
+        nextToken();
+        return makeExpr(EConst(CBool(false)), pos.min, pos.max);
+
+      case 'null':
+        nextToken();
+        return makeExpr(EConst(CNull), pos.min, pos.max);
+
+      case 'for':
+        nextToken();
+        ensure(TKPOpen);
+        nextToken();
+        var name:String = switch (curToken.token)
+        {
+          case TKIdent(name):
+            nextToken();
+            name;
+          default:
+            error('Expected identifier after "for", but found ${curToken.token}', curToken.pos);
+        };
+        ensure(TKIdent('in'));
+        nextToken();
+        var iterator:Expr = parseExpr();
+        ensure(TKPClosed);
+        nextToken();
+        var expr:Expr = parseExpr();
+        return makeExpr(EFor(name, iterator, expr), pos.min, expr.pos.max);
+
+      case 'if':
+        nextToken();
+        return error('', pos);
+
+      case 'var':
+        nextToken();
+        var maxPos:Int = pos.max;
+        var vars:Array<Var> = [];
+        while (true)
+        {
+          final v = parseVar();
+
+          vars.push(v.v);
+          maxPos = v.pos.max;
+
+          if (!maybe(TKComma)) break;
+          nextToken();
+        }
+
+        return makeExpr(EVars(vars), pos.min, maxPos);
+
+      default:
+        nextToken();
+        return makeExpr(EIdent(name), pos.min, pos.max);
+    }
+  }
+
+  function parseVar():{v:Var, pos:Position}
+  {
+    var pos:Position = curToken.pos;
+    var varName:String = switch (curToken.token)
+    {
+      case TKIdent(varName):
+        varName;
+      default:
+        error('Expected variable name, but found ${curToken.token}', curToken.pos);
+    }
+    pos.max = curToken.pos.max;
+    nextToken();
+
+    var varType:Null<ComplexType> = null;
+    if (maybe(TKColon))
+    {
+      nextToken();
+      varType = parseComplexType();
+    }
+
+    var varExpr:Null<Expr> = null;
+    if (maybe(TKOp('=')))
+    {
+      nextToken();
+      varExpr = parseExpr();
+      pos.max = varExpr.pos.max;
+    }
+
+    return {
+      v:
+        {
+          name: varName,
+          type: varType,
+          expr: varExpr
+        },
+      pos: pos
+    };
+  }
+
+  function parseComplexType():ComplexType
+  {
+    final pos:Position = curToken.pos;
+    switch (curToken.token)
+    {
+      case TKIdent(_):
+        var maxPos:Int = pos.max;
+        var typePack:Array<String> = [];
+        while (true)
+        {
+          switch (curToken.token)
+          {
+            case TKIdent(path):
+              maxPos = curToken.pos.max;
+              typePack.push(path);
+              nextToken();
+              if (!maybe(TKDot)) break;
+              nextToken();
+            default:
+              error('Expected type path, but found ${curToken.token}', curToken.pos);
+          }
+        }
+        var typeName:String = typePack.pop();
+
+        var typeParams:Array<ComplexType> = [];
+        if (maybe(TKOp('<')))
+        {
+          nextToken();
+          while (true)
+          {
+            typeParams.push(parseComplexType());
+            if (!maybe(TKComma)) break;
+            nextToken();
+          }
+          ensure(TKOp('>'));
+          maxPos = curToken.pos.max;
+          nextToken();
+        }
+
+        return makeComplexType(TPath(
+          {
+            pack: typePack,
+            name: typeName,
+            params: typeParams
+          }), pos.min, maxPos);
+
+      case TKBrOpen:
+        nextToken();
+        var fields:Array<Anonymous> = [];
+        var useVarStyle:Null<Bool> = null;
+
+        while (true)
+        {
+          var fieldName:String;
+          var fieldType:ComplexType;
+          var fieldMeta:Array<Metadata> = [];
+          var shouldBreak:Bool = false;
+
+          while (true)
+          {
+            switch (curToken.token)
+            {
+              case TKMeta(_):
+                fieldMeta.push(parseMetadata());
+              default:
+                break;
+            }
+          }
+
+          if (useVarStyle == null) useVarStyle = maybe(TKIdent('var'));
+
+          if (useVarStyle)
+          {
+            ensure(TKIdent('var'));
+            nextToken();
+            final v = parseVar();
+            if (v.v.expr != null) error('Expression not allowed here', v.v.expr.pos);
+            fieldName = v.v.name;
+            if (v.v.type == null) error('Explicit type required for field $fieldName', v.pos);
+            fieldType = v.v.type;
+            ensure(TKSemicolon);
+            nextToken();
+            if (maybe(TKBrClosed)) shouldBreak = true;
+          }
+          else
+          {
+            if (maybe(TKQuestion))
+            {
+              fieldMeta.push({name: ':optional', params: []});
+              nextToken();
+            }
+
+            fieldName = switch (curToken.token)
+            {
+              case TKIdent(name):
+                name;
+              default:
+                error('Expected field name, but found ${curToken.token}', curToken.pos);
+            };
+            nextToken();
+
+            ensure(TKColon);
+            nextToken();
+
+            fieldType = parseComplexType();
+
+            if (!maybe(TKComma)) shouldBreak = true;
+            else
+              nextToken();
+          }
+
+          fields.push(
+            {
+              name: fieldName,
+              type: fieldType,
+              meta: fieldMeta
+            });
+
+          if (shouldBreak) break;
+        }
+        ensure(TKBrClosed);
+        var maxPos:Int = curToken.pos.max;
+        nextToken();
+
+        return makeComplexType(TAnonymous(fields), pos.min, maxPos);
+
+      default:
+        return error('TODO', curToken.pos);
+    }
+  }
+
+  function parseMetadata():Metadata
+  {
+    var name:String = switch (curToken.token)
+    {
+      case TKMeta(name):
+        name;
+      default:
+        error('Expected metadata, but found ${curToken.token}', curToken.pos);
+    }
+    nextToken();
+
+    var params:Array<Expr> = [];
+    if (maybe(TKPOpen))
+    {
+      nextToken();
+      while (true)
+      {
+        final expr:Expr = parseExpr();
+        params.push(expr);
+        if (!maybe(TKComma)) break;
+        nextToken();
+      }
+      ensure(TKPClosed);
+      nextToken();
+    }
+
+    return {name: name, params: params};
+  }
+
+  function parseBinop(exprPrecedence:Int, leftHandSide:Expr):Expr
+  {
+    while (true)
+    {
+      final precedence:Int = getPrecedence();
+
+      if (precedence < exprPrecedence) return leftHandSide;
+
+      final op:String = switch (curToken.token)
+      {
+        case TKOp(op):
+          op;
+        default: error('Expected binary operator, but found ${curToken.token}', curToken.pos);
+      };
+      nextToken();
+
+      var rightHandSide:Expr = parsePrimary();
+
+      final nextPrecedence:Int = getPrecedence();
+      final isRightAssociative:Bool = RIGHT_ASSOCIATIVE.contains(op);
+
+      if (precedence < nextPrecedence || isRightAssociative) rightHandSide = parseBinop(precedence + (isRightAssociative ? 0 : 1), rightHandSide);
+
+      leftHandSide = makeExpr(EBinop(op, leftHandSide, rightHandSide), leftHandSide.pos.min, rightHandSide.pos.max);
+    }
+  }
+
+  function getPrecedence():Int
+  {
+    switch (curToken.token)
+    {
+      case TKOp(op):
+        return BINOP_PRECEDENCE.get(op) ?? error('Unknown binary operator ${op}', curToken.pos);
+      default:
+        return -1;
+    }
+  }
+
+  function nextToken():Void
+  {
+    curToken = lexer.nextToken();
+  }
+
+  function ensure(token:TokenDef):Void
+  {
+    if (!Type.enumEq(curToken.token, token)) error('Expected token ${token}, but found ${curToken.token}', curToken.pos);
+  }
+
+  function maybe(token:TokenDef):Bool
+  {
+    return Type.enumEq(curToken.token, token);
+  }
+
+  function error(message:String, pos:Position):Dynamic
+  {
+    throw new ParserError(message, pos, source);
+  }
+
+  function makeExpr(expr:ExprDef, min:Int, max:Int):Expr
+  {
+    return {
+      expr: expr,
+      pos:
+        {
+          min: min,
+          max: max,
+          origin: origin
+        }
+    };
+  }
+
+  function makeComplexType(type:ComplexTypeDef, min:Int, max:Int):ComplexType
+  {
+    return {
+      type: type,
+      pos:
+        {
+          min: min,
+          max: max,
+          origin: origin
+        }
+    };
+  }
+}
+
+class ParserError extends haxe.Exception
+{
+  var pos:Position;
+  var source:String;
+
+  public function new(message:String, pos:Position, source:String)
+  {
+    super(message);
+    this.pos = pos;
+    this.source = source;
+  }
+
+  override public function toString():String
+  {
+    var squigglyOffset:Int = 0;
+    final squigglyLength:Int = pos.max - pos.min;
+    var lineIndex:Int = 0;
+    for (i in 0...source.length)
+    {
+      if (source.charAt(i) == '\n')
+      {
+        if (i >= pos.min) break;
+        squigglyOffset = 0;
+        lineIndex++;
+      }
+      if (i < pos.min) squigglyOffset++;
+    }
+    var squigglyLine:String = ''.rpad(' ', squigglyOffset).rpad('~', squigglyOffset + squigglyLength + 1);
+    return '${pos.origin}:${lineIndex + 1}: ${message}\n${source.split('\n')[lineIndex]}\n${squigglyLine}';
+  }
+}

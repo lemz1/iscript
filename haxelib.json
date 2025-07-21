@@ -1,0 +1,9 @@
+{
+  "name": "lscript",
+  "url": "https://github.com/lemz1/lscript",
+  "license": "MIT",
+  "description": "Interpret scripts written in Haxe at runtime.",
+  "version": "0.1.0",
+  "releasenote": "Initial release",
+  "contributors": ["lemz1"]
+}

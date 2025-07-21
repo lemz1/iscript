@@ -1,0 +1,5 @@
+-main lscript.tests.TestRunner
+-dce no
+-lib utest
+-D hscriptPos
+--interp
