@@ -383,7 +383,7 @@ class Parser
         nextToken();
         var args:Array<ComplexType> = [];
         var hasMultipleTypes:Bool = false;
-        var hasNamedArg:Bool = false;
+        var hasNamedType:Bool = false;
         while (true)
         {
           var arg:ComplexType = parseComplexType();
@@ -395,7 +395,7 @@ class Parser
         ensure(TKPClosed);
         nextToken();
 
-        if (hasMultipleTypes || hasNamedArg)
+        if (hasMultipleTypes || hasNamedType)
         {
           if (!maybe(TKArrow)) error('Expected a function type: Expected "->" but got ${curToken.token}', curToken.pos);
           nextToken();
@@ -406,7 +406,8 @@ class Parser
         type = makeComplexType(TParent(args[0]), pos.min, args[0].pos.max);
 
       case TKQuestion:
-        var innerType:ComplexType = parseComplexType();
+        nextToken();
+        var innerType:ComplexType = parseComplexType(false);
         type = makeComplexType(TOptional(innerType), pos.min, innerType.pos.max);
 
       default:
@@ -426,15 +427,6 @@ class Parser
       }
       var ret:ComplexType = args.pop();
       return makeComplexType(TFunction(args, ret), pos.min, ret.pos.max);
-    }
-    else
-    {
-      switch (type.type)
-      {
-        case TOptional(_):
-          error('Optional type not allowed here', type.pos);
-        default:
-      }
     }
 
     return type;
