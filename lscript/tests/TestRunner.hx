@@ -1,11 +1,14 @@
 package lscript.tests;
 
+using lscript.ExprTools;
+
 class TestRunner
 {
   public static function main():Void
   {
     var parser:Parser = new Parser();
-    var expr:Expr = parser.parse('var a:Null<Float> = 5.0');
-    trace(expr);
+    var a = 0...5;
+    var expr:Expr = parser.parse('');
+    trace(expr.toString());
   }
 }

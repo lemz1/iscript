@@ -2,6 +2,8 @@ package lscript;
 
 import lscript.Expr;
 
+using lscript.Tools;
+
 class MetadataTools
 {
   public static function has(meta:Array<Metadata>, name:String):Bool

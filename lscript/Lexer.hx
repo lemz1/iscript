@@ -19,7 +19,6 @@ class Lexer
   public function new(source:String, origin:String = 'LScript')
   {
     if (source == null) throw "Source cannot be null";
-    if (source.length == 0) throw "Source cannot be empty";
 
     this.pos = 0;
     this.source = source;
@@ -141,9 +140,15 @@ class Lexer
           if (curChar == '.'.code)
           {
             nextChar();
-            if (curChar == '.'.code) return make(TKOp('...'), startPos);
+            if (curChar == '.'.code)
+            {
+              nextChar();
+              return make(TKOp('...'), startPos);
+            }
             else
+            {
               error('Invalid operator: "${source.substring(startPos, pos)}"', startPos, pos);
+            }
           }
           return make(TKDot, startPos);
         }
@@ -163,11 +168,14 @@ class Lexer
         if (curChar == '.'.code)
         {
           if (isHex) error('Invalid hexadecimal number: Cannot have a decimal point in a hexadecimal literal', startPos, pos);
-          if (isFloat) error('Invalid float: Multiple decimal points found', startPos, pos);
           isFloat = true;
           nextChar();
 
-          if (curChar == '.'.code) error('Invalid float: Multiple decimal points found', startPos, pos);
+          if (curChar == '.'.code)
+          {
+            pos--;
+            return make(TKInt(Std.parseInt(source.substring(startPos, pos))), startPos);
+          }
 
           if ((curChar >= 'a'.code && curChar <= 'z'.code)
             || (curChar >= 'A'.code && curChar <= 'Z'.code)
@@ -293,7 +301,7 @@ class Lexer
 
   function isEof():Bool
   {
-    return curChar == 0;
+    return curChar == 0 || source.length == 0;
   }
 
   function isSpace():Bool
