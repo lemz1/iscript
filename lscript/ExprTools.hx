@@ -28,7 +28,7 @@ class ExprTools
             return '${value}';
 
           case CString(value):
-            return value;
+            return '"${value}"';
         }
 
       case EPath(path):

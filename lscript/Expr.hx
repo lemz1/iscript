@@ -90,7 +90,7 @@ typedef Var =
   ?expr:Expr,
 }
 
-typedef Object =
+typedef ObjectField =
 {
   name:String,
   expr:Expr,
@@ -114,7 +114,7 @@ enum ExprDef
   EParent(expr:Expr);
   EArray(expr1:Expr, expr2:Expr);
   EArrayDecl(exprs:Array<Expr>);
-  EObjectDecl(fields:Array<Object>);
+  EObjectDecl(fields:Array<ObjectField>);
   ECall(expr:Expr, args:Array<Expr>);
   ENew(path:TypePath, args:Array<Expr>);
   EFunction(args:Array<ComplexType>, expr:Expr, ?name:String, ?ret:ComplexType);

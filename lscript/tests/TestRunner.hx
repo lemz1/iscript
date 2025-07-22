@@ -1,14 +1,15 @@
 package lscript.tests;
 
-using lscript.ExprTools;
+import utest.Runner;
+import utest.ui.Report;
 
 class TestRunner
 {
-  public static function main():Void
+  public static function main()
   {
-    var parser:Parser = new Parser();
-    var a = 0...5;
-    var expr:Expr = parser.parse('');
-    trace(expr.toString());
+    var runner = new Runner();
+    runner.addCase(new TestSuite());
+    Report.create(runner);
+    runner.run();
   }
 }

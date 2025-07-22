@@ -1,8 +1,8 @@
 package lscript;
 
-import utest.utils.Macro;
 import lscript.Expr;
 
+using lscript.Tools;
 using StringTools;
 
 class Parser
@@ -76,13 +76,72 @@ class Parser
     nextToken();
     while (curToken.token != TKEof)
     {
-      var expr:Expr = parseExpr();
+      var expr:Expr = parseFullExpr();
       exprs.push(expr);
     }
 
-    if (exprs.length == 0) return makeExpr(EBlock(exprs), 0, 0);
+    if (exprs.length == 1 && isBlock(exprs[0])) return exprs[0];
+    else if (exprs.length == 0) return makeExpr(EBlock(exprs), 0, 0);
     else
       return makeExpr(EBlock(exprs), exprs[0].pos.min, exprs[exprs.length - 1].pos.max);
+  }
+
+  function parseFullExpr():Expr
+  {
+    var expr:Expr = parseExpr();
+
+    if (!maybe(TKSemicolon) && !isBlock(expr)) return error('Expected ";", but got ${curToken.token}', curToken.pos);
+    else if (maybe(TKSemicolon)) nextToken();
+
+    return expr;
+  }
+
+  function isBlock(expr:Expr):Bool
+  {
+    switch (expr.expr)
+    {
+      case EVars(vars):
+        return vars[vars.length - 1].expr != null ? isBlock(vars[vars.length - 1].expr) : false;
+
+      case EObjectDecl(_):
+        return true;
+
+      case EFunction(_, expr1, _, _):
+        return isBlock(expr1);
+
+      case EBlock(_):
+        return true;
+
+      case EFor(_, _, expr1):
+        return isBlock(expr1);
+
+      case EIf(_, expr1, expr2):
+        return expr2 != null ? isBlock(expr2) : isBlock(expr1);
+
+      case EWhile(_, expr1, doWhile):
+        return doWhile ? false : isBlock(expr1);
+
+      case ESwitch(_, _, _):
+        return true;
+
+      case ETry(_, _, _):
+        return true;
+
+      case EThrow(expr1):
+        return isBlock(expr1);
+
+      case EReturn(expr1):
+        return expr1 != null ? isBlock(expr1) : false;
+
+      case ETernary(_, _, eelse):
+        return isBlock(eelse);
+
+      case EMeta(_, _, expr1):
+        return isBlock(expr1);
+
+      default:
+        return false;
+    }
   }
 
   function parseExpr():Expr
@@ -111,6 +170,88 @@ class Parser
 
       case TKIdent(_):
         return parseIdent();
+
+      case TKBrOpen:
+        nextToken();
+
+        if (maybe(TKBrClosed))
+        {
+          nextToken();
+          return makeExpr(EObjectDecl([]), pos.min, curToken.pos.max);
+        }
+
+        var isObjectDecl:Bool = false;
+        var previousToken:Null<Token> = curToken;
+
+        var exprs:Array<Expr> = [];
+        var fields:Array<ObjectField> = [];
+        try
+        {
+          var expr:Expr = parseFullExpr();
+          exprs.push(expr);
+        }
+        catch (e:ParserError)
+        {
+          switch (previousToken.token)
+          {
+            case TKIdent(name):
+              if (!maybe(TKColon)) throw e;
+              nextToken();
+              var fieldExpr:Expr = parseExpr();
+              fields.push({name: name, expr: fieldExpr});
+              isObjectDecl = true;
+            default:
+              throw e;
+          }
+        }
+
+        if (isObjectDecl)
+        {
+          var startLoop = false;
+          if (maybe(TKComma))
+          {
+            nextToken();
+            startLoop = true;
+          }
+          while (startLoop)
+          {
+            var fieldName:String = switch (curToken.token)
+            {
+              case TKIdent(name):
+                name;
+              default:
+                error('Expected an identifier, but got ${curToken.token}', curToken.pos);
+            }
+            var fieldExpr:Expr = parseExpr();
+            fields.push({name: fieldName, expr: fieldExpr});
+
+            if (!maybe(TKComma)) break;
+            nextToken();
+          }
+          ensure(TKBrClosed);
+          final maxPos:Int = curToken.pos.max;
+          nextToken();
+
+          return makeExpr(EObjectDecl(fields), pos.min, maxPos);
+        }
+        else
+        {
+          final startLoop:Bool = !maybe(TKBrClosed);
+          var maxPos:Int = curToken.pos.max;
+          while (startLoop)
+          {
+            var expr:Expr = parseFullExpr();
+            exprs.push(expr);
+
+            if (maybe(TKBrClosed))
+            {
+              maxPos = curToken.pos.max;
+              break;
+            }
+          }
+          nextToken();
+          return makeExpr(EBlock(exprs), pos.min, maxPos);
+        }
 
       default:
         return error('Unexpected token ${curToken.token}', pos);

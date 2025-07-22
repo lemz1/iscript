@@ -177,14 +177,17 @@ class Lexer
             return make(TKInt(Std.parseInt(source.substring(startPos, pos))), startPos);
           }
 
-          if ((curChar >= 'a'.code && curChar <= 'z'.code)
-            || (curChar >= 'A'.code && curChar <= 'Z'.code)
-            || curChar == '_'.code) error('Invalid decimal notation: Expected a digit after decimal point but got "${String.fromCharCode(curChar)}"',
-              startPos, pos);
-
-          while (curChar >= '0'.code && curChar <= '9'.code)
+          if (curChar != 'e'.code && curChar != 'E'.code)
           {
-            nextChar();
+            if ((curChar >= 'a'.code && curChar <= 'z'.code)
+              || (curChar >= 'A'.code && curChar <= 'Z'.code)
+              || curChar == '_'.code) error('Invalid decimal notation: Expected a digit after decimal point but got "${String.fromCharCode(curChar)}"',
+                startPos, pos);
+
+            while (curChar >= '0'.code && curChar <= '9'.code)
+            {
+              nextChar();
+            }
           }
         }
 
