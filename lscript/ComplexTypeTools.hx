@@ -8,27 +8,27 @@ class ComplexTypeTools
 {
   inline static final TAB:String = '  ';
 
-  public static function toString(type:ComplexType):String
+  public static function toString(type:ComplexTypeDef):String
   {
-    switch (type.type)
+    switch (type)
     {
       case TPath(path):
         return path.toString();
 
       case TFunction(args, ret):
-        return '(${[for (arg in args) arg.toString()].join(', ')}) -> ${ret.toString()}';
+        return '(${[for (arg in args) arg.type.toString()].join(', ')}) -> ${ret.type.toString()}';
 
       case TAnonymous(fields):
-        return '{\n${applyTab([for (field in fields) '${field.meta.has(':optional') ? '?' : ''}${field.name}:${field.type.toString()}'].join(',\n'))}\n}';
+        return '{\n${applyTab([for (field in fields) '${field.meta.has(':optional') ? '?' : ''}${field.name}:${field.type.type.toString()}'].join(',\n'))}\n}';
 
-      case TParent(type):
-        return '(${type.toString()})';
+      case TParent(type1):
+        return '(${type1.type.toString()})';
 
-      case TOptional(type):
-        return '?${type.toString()}';
+      case TOptional(type1):
+        return '?${type1.type.toString()}';
 
-      case TNamed(name, type):
-        return '${name}:${type.toString()}';
+      case TNamed(name, type1):
+        return '${name}:${type1.type.toString()}';
     }
   }
 

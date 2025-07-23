@@ -10,22 +10,22 @@ typedef Position =
 enum TokenDef
 {
   TKEof;
-  TKPOpen;
-  TKPClosed;
-  TKBkOpen;
-  TKBkClosed;
-  TKBrOpen;
-  TKBrClosed;
-  TKComma;
-  TKDot;
-  TKColon;
-  TKSemicolon;
-  TKQuestion;
-  TKQuestionDot;
-  TKArrow;
-  TKEqualsArrow;
-  TKInt(value:Int);
-  TKFloat(value:Float);
+  TKPOpen; // (
+  TKPClosed; // )
+  TKBkOpen; // [
+  TKBkClosed; // ]
+  TKBrOpen; // {
+  TKBrClosed; // }
+  TKComma; // ,
+  TKDot; // .
+  TKColon; // :
+  TKSemicolon; // ;
+  TKQuestion; // ?
+  TKQuestionDot; // ?.
+  TKArrow; // ->
+  TKEqualsArrow; // =>
+  TKInt(value:String);
+  TKFloat(value:String);
   TKString(value:String, isFormatted:Bool);
   TKIdent(name:String);
   TKOp(op:String);
@@ -90,6 +90,14 @@ typedef Var =
   ?expr:Expr,
 }
 
+typedef Argument =
+{
+  name:String,
+  opt:Bool,
+  ?type:ComplexType,
+  ?expr:Expr,
+}
+
 typedef ObjectField =
 {
   name:String,
@@ -117,7 +125,7 @@ enum ExprDef
   EObjectDecl(fields:Array<ObjectField>);
   ECall(expr:Expr, args:Array<Expr>);
   ENew(path:TypePath, args:Array<Expr>);
-  EFunction(args:Array<ComplexType>, expr:Expr, ?name:String, ?ret:ComplexType);
+  EFunction(args:Array<Argument>, expr:Expr, ?name:String, ?ret:ComplexType);
   EBlock(exprs:Array<Expr>);
   EFor(name:String, it:Expr, expr:Expr);
   EIf(cond:Expr, expr1:Expr, ?expr2:Expr);

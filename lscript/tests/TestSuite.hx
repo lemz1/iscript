@@ -12,7 +12,7 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass('{""; 5; 12.e-1;}');
+    assertPass('var a = [1, 2, 3, 4, 5, 6][5];');
   }
 
   function assertPass(code:String):Void
@@ -21,7 +21,7 @@ class TestSuite extends Test
     {
       var parser:Parser = new Parser();
       var expr:Expr = parser.parse(code);
-      trace(expr.toString());
+      trace(expr.expr.toString());
       Assert.pass();
     }
     catch (e:LexerError)
@@ -30,6 +30,7 @@ class TestSuite extends Test
     }
     catch (e:ParserError)
     {
+      trace(e.details());
       Assert.fail(e.toString());
     }
   }

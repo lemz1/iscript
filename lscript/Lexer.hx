@@ -174,7 +174,7 @@ class Lexer
           if (curChar == '.'.code)
           {
             pos--;
-            return make(TKInt(Std.parseInt(source.substring(startPos, pos))), startPos);
+            return make(TKInt(source.substring(startPos, pos)), startPos);
           }
 
           if (curChar != 'e'.code && curChar != 'E'.code)
@@ -210,9 +210,9 @@ class Lexer
           }
         }
 
-        if (isFloat) return make(TKFloat(Std.parseFloat(source.substring(startPos, pos))), startPos);
+        if (isFloat) return make(TKFloat(source.substring(startPos, pos)), startPos);
         else
-          return make(TKInt(Std.parseInt(source.substring(startPos, pos))), startPos);
+          return make(TKInt(source.substring(startPos, pos)), startPos);
 
       // String literals
       case '"'.code | '\''.code:
