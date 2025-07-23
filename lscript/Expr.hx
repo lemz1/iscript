@@ -118,7 +118,7 @@ enum ExprDef
   EField(expr:Expr, field:String);
   EVars(vars:Array<Var>);
   EBinop(op:String, expr1:Expr, expr2:Expr);
-  EUnop(op:String, postFix:Bool, expr:Expr);
+  EUnop(op:String, postfix:Bool, expr:Expr);
   EParent(expr:Expr);
   EArray(expr1:Expr, expr2:Expr);
   EArrayDecl(exprs:Array<Expr>);

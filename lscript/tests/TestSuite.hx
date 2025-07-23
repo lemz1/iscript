@@ -12,7 +12,7 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass('var a = [1, 2, 3, 4, 5, 6][5];');
+    assertPass('var a = [for (i in 0...5) {var a = 5; i + a;}][5];');
   }
 
   function assertPass(code:String):Void

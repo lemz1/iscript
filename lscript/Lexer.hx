@@ -290,7 +290,8 @@ class Lexer
         return make(TKOp(source.substring(startPos, pos)), startPos);
 
       case c if (c == '!'.code || c == '~'.code):
-        return make(TKOp(String.fromCharCode(curChar)), startPos);
+        nextChar();
+        return make(TKOp(String.fromCharCode(c)), startPos);
     }
     throw 'Should not reach here: $curChar';
   }
@@ -369,14 +370,11 @@ class LexerError extends haxe.Exception
       if (i < pos.min) squigglyOffset++;
     }
 
-    var minChar:Int = pos.min - lineStart + 1;
-    var maxChar:Int = pos.max - lineStart + 1;
+    if (minLine != maxLine) return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
 
-    if (minLine != maxLine)
-    {
-      return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
-    }
-    var squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
+    final minChar:Int = pos.min - lineStart + 1;
+    final maxChar:Int = pos.max - lineStart + 1;
+    final squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }

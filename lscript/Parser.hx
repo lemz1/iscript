@@ -148,14 +148,25 @@ class Parser
   {
     var expr:Expr = parsePrimary();
 
-    var binop:Expr = parseBinop(0, expr);
+    switch (expr.expr)
+    {
+      case EBlock(_):
+        return expr;
+      default:
+    }
 
-    return parseArray(binop);
+    var expr:Expr = parseArrayMaybe(expr);
+
+    var expr:Expr = parseUnopPostfixMaybe(expr);
+
+    var expr:Expr = parseBinopMaybe(0, expr);
+
+    return expr;
   }
 
   function parsePrimary():Expr
   {
-    final pos:Position = curToken.pos;
+    var pos:Position = curToken.pos;
     switch (curToken.token)
     {
       case TKInt(value):
@@ -182,18 +193,51 @@ class Parser
       case TKBrOpen:
         return parseBraces();
 
+      case TKOp(_):
+        return parseUnopPrefix();
+
       default:
         return error('Unexpected ${curToken.token.toString()}');
     }
   }
 
+  function parseUnopPrefix():Expr
+  {
+    var pos:Position = curToken.pos;
+    var op:String = switch (curToken.token)
+    {
+      case TKOp(op):
+        if (['-', '!', '~', '--', '++'].contains(op)) op else error('Unexpected ${curToken.token.toString()}');
+      default:
+        error('Unexpected ${curToken.token.toString()}');
+    }
+    nextToken();
+    var expr:Expr = parseExpr();
+    return makeExpr(EUnop(op, false, expr), pos.min, expr.pos.max);
+  }
+
+  function parseUnopPostfixMaybe(expr:Expr):Expr
+  {
+    var pos:Position = expr.pos;
+    var op:String = switch (curToken.token)
+    {
+      case TKOp(op):
+        if (['--', '++'].contains(op)) op else return expr;
+      default:
+        return expr;
+    }
+    pos.max = curToken.pos.max;
+    nextToken();
+    return makeExpr(EUnop(op, true, expr), pos.min, pos.max);
+  }
+
   function parseParent():Expr
   {
-    final pos:Position = curToken.pos;
+    var pos:Position = curToken.pos;
     ensure(TKPOpen);
     nextToken();
 
-    final isEmpty:Bool = maybe(TKPClosed);
+    var isEmpty:Bool = maybe(TKPClosed);
 
     var firstExpr:Null<Expr> = null;
     var args:Array<Argument> = [];
@@ -271,9 +315,9 @@ class Parser
           if (opt) error('Expected an identifier but got ${curToken.token.toString()}');
           firstExpr = parseExpr();
           ensure(TKPClosed);
-          final maxPos:Int = curToken.pos.max;
+          pos.max = curToken.pos.max;
           nextToken();
-          return makeExpr(EParent(firstExpr), pos.min, maxPos);
+          return makeExpr(EParent(firstExpr), pos.min, pos.max);
       }
 
       while (true)
@@ -317,10 +361,10 @@ class Parser
     }
 
     ensure(TKPClosed);
-    final maxPos:Int = curToken.pos.max;
+    pos.max = curToken.pos.max;
     nextToken();
 
-    if (args.length == 1 && !maybe(TKArrow)) return makeExpr(EParent(firstExpr), pos.min, maxPos);
+    if (args.length == 1 && !maybe(TKArrow)) return makeExpr(EParent(firstExpr), pos.min, pos.max);
 
     ensure(TKArrow);
     nextToken();
@@ -332,7 +376,6 @@ class Parser
 
   function parseLambdaBody():Expr
   {
-    final pos:Position = curToken.pos;
     var expr:Expr = parseExpr();
     switch (expr.expr)
     {
@@ -345,26 +388,75 @@ class Parser
 
   function parseBrackets():Expr
   {
-    final pos:Position = curToken.pos;
+    var pos:Position = curToken.pos;
     ensure(TKBkOpen);
     nextToken();
     var exprs:Array<Expr> = [];
+    var isListComp:Bool = false;
     while (true)
     {
       var expr:Expr = parseExpr();
-      exprs.push(expr);
+      switch (expr.expr)
+      {
+        case EFor(_, _, _):
+          if (exprs.length > 0) error('List comprehension only works with a singular for loop in the array', expr.pos);
+          exprs.push(parseListComprehension(expr));
+          isListComp = true;
+          break;
+        default:
+          exprs.push(expr);
+      }
       if (!maybe(TKComma)) break;
       nextToken();
     }
     ensure(TKBkClosed);
     nextToken();
 
-    return makeExpr(EArrayDecl(exprs), pos.min, curToken.pos.max);
+    if (isListComp) return exprs[0];
+    else
+      return makeExpr(EArrayDecl(exprs), pos.min, curToken.pos.max);
+  }
+
+  function parseListComprehension(expr:Expr):Expr
+  {
+    switch (expr.expr)
+    {
+      case EFor(name, it, expr1):
+        var blockExpr:Expr =
+          {
+            var varExpr:Expr =
+              {
+                var arrayExpr:Expr = makeExpr(EArrayDecl([]), expr.pos.min, expr.pos.max);
+                var listCompVar:Var = {name: '__listCompArray__', expr: arrayExpr}
+                makeExpr(EVars([listCompVar]), expr.pos.min, expr.pos.max);
+              }
+
+            var forExpr:Expr =
+              {
+                var pushExpr:Expr =
+                  {
+                    var identExpr:Expr = makeExpr(EIdent('__listCompArray__'), expr.pos.min, expr.pos.max);
+                    var fieldExpr:Expr = makeExpr(EField(identExpr, 'push'), expr.pos.min, expr.pos.max);
+                    makeExpr(ECall(fieldExpr, [expr1]), expr.pos.min, expr.pos.max);
+                  }
+                makeExpr(EFor(name, it, pushExpr), expr.pos.min, expr.pos.max);
+              }
+
+            var identExpr:Expr = makeExpr(EIdent('__listCompArray__'), expr.pos.min, expr.pos.max);
+
+            makeExpr(EBlock([varExpr, forExpr, identExpr]), expr.pos.min, expr.pos.max);
+          }
+        return makeExpr(EParent(blockExpr), expr.pos.min, expr.pos.max);
+
+      default:
+        return error('Expected a for loop', expr.pos);
+    }
+    return null;
   }
 
   function parseBraces():Expr
   {
-    final pos:Position = curToken.pos;
+    var pos:Position = curToken.pos;
 
     ensure(TKBrOpen);
     nextToken();
@@ -376,7 +468,7 @@ class Parser
     }
 
     var isObjectDecl:Bool = false;
-    var previousToken:Null<Token> = curToken;
+    var previousToken:Token = curToken;
 
     var exprs:Array<Expr> = [];
     var fields:Array<ObjectField> = [];
@@ -424,15 +516,15 @@ class Parser
         nextToken();
       }
       ensure(TKBrClosed);
-      final maxPos:Int = curToken.pos.max;
+      pos.max = curToken.pos.max;
       nextToken();
 
-      return makeExpr(EObjectDecl(fields), pos.min, maxPos);
+      return makeExpr(EObjectDecl(fields), pos.min, pos.max);
     }
     else
     {
-      final startLoop:Bool = !maybe(TKBrClosed);
-      var maxPos:Int = curToken.pos.max;
+      var startLoop:Bool = !maybe(TKBrClosed);
+      pos.max = curToken.pos.max;
       while (startLoop)
       {
         var expr:Expr = parseFullExpr();
@@ -440,19 +532,19 @@ class Parser
 
         if (maybe(TKBrClosed))
         {
-          maxPos = curToken.pos.max;
+          pos.max = curToken.pos.max;
           break;
         }
       }
       nextToken();
-      return makeExpr(EBlock(exprs), pos.min, maxPos);
+      return makeExpr(EBlock(exprs), pos.min, pos.max);
     }
   }
 
   function parseIdent():Expr
   {
-    final pos:Position = curToken.pos;
-    final name:String = switch (curToken.token)
+    var pos:Position = curToken.pos;
+    var name:String = switch (curToken.token)
     {
       case TKIdent(name):
         name;
@@ -477,11 +569,11 @@ class Parser
         nextToken();
         ensure(TKPOpen);
         nextToken();
-        var name:String = switch (curToken.token)
+        var varName:String = switch (curToken.token)
         {
-          case TKIdent(name):
+          case TKIdent(varName):
             nextToken();
-            name;
+            varName;
           default:
             error('Expected identifier but found ${curToken.token.toString()}');
         };
@@ -491,7 +583,7 @@ class Parser
         ensure(TKPClosed);
         nextToken();
         var expr:Expr = parseExpr();
-        return makeExpr(EFor(name, iterator, expr), pos.min, expr.pos.max);
+        return makeExpr(EFor(varName, iterator, expr), pos.min, expr.pos.max);
 
       case 'if':
         nextToken();
@@ -503,7 +595,7 @@ class Parser
         var vars:Array<Var> = [];
         while (true)
         {
-          final v = parseVar();
+          var v = parseVar();
 
           vars.push(v.v);
           maxPos = v.pos.max;
@@ -564,13 +656,12 @@ class Parser
    */
   function parseComplexType(checkForArrow:Bool = true):ComplexType
   {
-    final pos:Position = curToken.pos;
+    var pos:Position = curToken.pos;
     var type:ComplexType;
 
     switch (curToken.token)
     {
       case TKIdent(name):
-        var maxPos:Int = pos.max;
         var typePack:Array<String> = [];
         var typeVarName:Null<String> = null;
         var startLoop:Bool = false;
@@ -596,7 +687,7 @@ class Parser
           switch (curToken.token)
           {
             case TKIdent(path):
-              maxPos = curToken.pos.max;
+              pos.max = curToken.pos.max;
               typePack.push(path);
               nextToken();
               if (!maybe(TKDot)) break;
@@ -618,7 +709,7 @@ class Parser
             nextToken();
           }
           ensure(TKOp('>'));
-          maxPos = curToken.pos.max;
+          pos.max = curToken.pos.max;
           nextToken();
         }
 
@@ -627,7 +718,7 @@ class Parser
             pack: typePack,
             name: typeName,
             params: typeParams
-          }), pos.min, maxPos);
+          }), pos.min, pos.max);
 
         if (typeVarName != null) type = makeComplexType(TNamed(typeVarName, type), type.pos.min, type.pos.max);
 
@@ -660,7 +751,7 @@ class Parser
           {
             ensure(TKIdent('var'));
             nextToken();
-            final v = parseVar();
+            var v = parseVar();
             if (v.v.expr != null) error('Expression not allowed here', v.v.expr.pos);
             fieldName = v.v.name;
             if (v.v.type == null) error('Explicit type required for field $fieldName', v.pos);
@@ -706,16 +797,15 @@ class Parser
           if (shouldBreak) break;
         }
         ensure(TKBrClosed);
-        var maxPos:Int = curToken.pos.max;
+        pos.max = curToken.pos.max;
         nextToken();
 
-        type = makeComplexType(TAnonymous(fields), pos.min, maxPos);
+        type = makeComplexType(TAnonymous(fields), pos.min, pos.max);
 
       case TKPOpen:
         nextToken();
         var args:Array<ComplexType> = [];
         var hasMultipleTypes:Bool = false;
-        var hasNamedType:Bool = false;
         while (true)
         {
           var arg:ComplexType = parseComplexType();
@@ -727,7 +817,7 @@ class Parser
         ensure(TKPClosed);
         nextToken();
 
-        if (hasMultipleTypes || hasNamedType)
+        if (hasMultipleTypes)
         {
           if (!maybe(TKArrow)) error('Expected ${TKArrow.toString()} for a function type but got ${curToken.token.toString()}');
           nextToken();
@@ -781,7 +871,7 @@ class Parser
       nextToken();
       while (true)
       {
-        final expr:Expr = parseExpr();
+        var expr:Expr = parseExpr();
         params.push(expr);
         if (!maybe(TKComma)) break;
         nextToken();
@@ -793,26 +883,27 @@ class Parser
     return {name: name, params: params};
   }
 
-  function parseArray(expr:Expr):Expr
+  function parseArrayMaybe(expr:Expr):Expr
   {
+    var pos:Position = expr.pos;
     if (!maybe(TKBkOpen)) return expr;
     nextToken();
     var index:Expr = parseExpr();
     ensure(TKBkClosed);
-    final maxPos:Int = curToken.pos.max;
+    pos.max = curToken.pos.max;
     nextToken();
-    return makeExpr(EArray(expr, index), expr.pos.min, maxPos);
+    return makeExpr(EArray(expr, index), pos.min, pos.max);
   }
 
-  function parseBinop(exprPrecedence:Int, leftHandSide:Expr):Expr
+  function parseBinopMaybe(exprPrecedence:Int, leftHandSide:Expr):Expr
   {
     while (true)
     {
-      final precedence:Int = getPrecedence();
+      var precedence:Int = getPrecedence();
 
       if (precedence < exprPrecedence) return leftHandSide;
 
-      final op:String = switch (curToken.token)
+      var op:String = switch (curToken.token)
       {
         case TKOp(op):
           op;
@@ -822,10 +913,10 @@ class Parser
 
       var rightHandSide:Expr = parsePrimary();
 
-      final nextPrecedence:Int = getPrecedence();
-      final isRightAssociative:Bool = RIGHT_ASSOCIATIVE.contains(op);
+      var nextPrecedence:Int = getPrecedence();
+      var isRightAssociative:Bool = RIGHT_ASSOCIATIVE.contains(op);
 
-      if (precedence < nextPrecedence || isRightAssociative) rightHandSide = parseBinop(precedence + (isRightAssociative ? 0 : 1), rightHandSide);
+      if (precedence < nextPrecedence || isRightAssociative) rightHandSide = parseBinopMaybe(precedence + (isRightAssociative ? 0 : 1), rightHandSide);
 
       leftHandSide = makeExpr(EBinop(op, leftHandSide, rightHandSide), leftHandSide.pos.min, rightHandSide.pos.max);
     }
@@ -922,13 +1013,10 @@ class ParserError extends haxe.Exception
       if (i < pos.min) squigglyOffset++;
     }
 
+    if (minLine != maxLine) return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
+
     var minChar:Int = pos.min - lineStart + 1;
     var maxChar:Int = pos.max - lineStart + 1;
-
-    if (minLine != maxLine)
-    {
-      return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
-    }
     var squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
