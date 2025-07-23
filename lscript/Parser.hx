@@ -904,19 +904,32 @@ class ParserError extends haxe.Exception
   override public function toString():String
   {
     var squigglyOffset:Int = 0;
-    final squigglyLength:Int = pos.max - pos.min;
-    var lineIndex:Int = 0;
+    var minLine:Int = 1;
+    var maxLine:Int = 1;
+    var lineStart:Int = 0;
+
     for (i in 0...source.length)
     {
       if (source.charAt(i) == '\n')
       {
-        if (i >= pos.min) break;
-        squigglyOffset = 0;
-        lineIndex++;
+        if (i < pos.min)
+        {
+          minLine++;
+          lineStart = i + 1;
+        }
+        if (i < pos.max) maxLine++;
       }
       if (i < pos.min) squigglyOffset++;
     }
-    var squigglyLine:String = ''.rpad(' ', squigglyOffset).rpad('~', squigglyOffset + squigglyLength + 1);
-    return '${pos.origin}:${lineIndex + 1}: ${message}\n${source.split('\n')[lineIndex]}\n${squigglyLine}';
+
+    var minChar:Int = pos.min - lineStart + 1;
+    var maxChar:Int = pos.max - lineStart + 1;
+
+    if (minLine != maxLine)
+    {
+      return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
+    }
+    var squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
+    return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }

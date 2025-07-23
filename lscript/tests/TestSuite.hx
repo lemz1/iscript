@@ -26,12 +26,11 @@ class TestSuite extends Test
     }
     catch (e:LexerError)
     {
-      Assert.fail(e.toString());
+      Assert.fail(e.details());
     }
     catch (e:ParserError)
     {
-      trace(e.details());
-      Assert.fail(e.toString());
+      Assert.fail(e.details());
     }
   }
 }
