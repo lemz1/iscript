@@ -177,7 +177,7 @@ class Parser
         nextToken();
         return makeExpr(EConst(CFloat(Std.parseFloat(value))), pos.min, pos.max);
 
-      case TKString(value, doubleQuotes):
+      case TKString(value, _):
         nextToken();
         return makeExpr(EConst(CString(value)), pos.min, pos.max);
 
@@ -196,9 +196,60 @@ class Parser
       case TKOp(_):
         return parseUnopPrefix();
 
+      case TKFormattedString(_, _):
+        return parseFormattedString();
+
       default:
         return error('Unexpected ${curToken.token.toString()}');
     }
+  }
+
+  function parseFormattedString():Expr
+  {
+    var pos:Position = curToken.pos;
+
+    var tokens:Array<Array<Token>> = switch (curToken.token)
+    {
+      case TKFormattedString(_, tokens):
+        tokens;
+      default:
+        error('Expected formatted string but got ${curToken.token.toString()}', pos);
+    }
+    nextToken();
+
+    if (tokens.length == 1)
+    {
+      switch (tokens[0][0].token)
+      {
+        case TKString(value, _):
+          return makeExpr(EConst(CString(value)), pos.min, pos.max);
+        default:
+          error('Expected a string but got ${curToken.token.toString()}');
+      }
+    }
+
+    var exprs:Array<Expr> = [];
+    for (format in tokens)
+    {
+      overrideTokens.push(curToken);
+      overrideTokens.push({token: TKPClosed, pos: format[format.length - 1].pos});
+      for (i in 0...format.length)
+      {
+        var index = format.length - i - 1;
+        overrideTokens.push(format[index]);
+      }
+      curToken = {token: TKPOpen, pos: format[0].pos};
+      var expr:Expr = parseExpr();
+      exprs.push(expr);
+    }
+
+    var expr:Expr = exprs[0];
+    for (i in 1...exprs.length)
+    {
+      expr = makeExpr(EBinop('+', expr, exprs[i]), expr.pos.min, exprs[i].pos.max);
+    }
+
+    return expr;
   }
 
   function parseUnopPrefix():Expr
@@ -252,7 +303,7 @@ class Parser
       switch (curToken.token)
       {
         case TKIdent(name):
-          firstExpr = parseIdent();
+          firstExpr = parseExpr();
           if (maybe(TKColon))
           {
             nextToken();
@@ -298,18 +349,21 @@ class Parser
           }
           else
           {
-            var expr:Null<Expr> = null;
-            if (maybe(TKOp('=')))
+            switch (firstExpr.expr)
             {
-              nextToken();
-              expr = parseExpr();
+              case EBinop('=', _, expr2):
+                args.push(
+                  {
+                    name: name,
+                    opt: opt,
+                    expr: expr2
+                  });
+              default:
+                ensure(TKPClosed);
+                pos.max = curToken.pos.max;
+                nextToken();
+                return makeExpr(EParent(firstExpr), pos.min, pos.max);
             }
-            args.push(
-              {
-                name: name,
-                opt: opt,
-                expr: expr
-              });
           }
         default:
           if (opt) error('Expected an identifier but got ${curToken.token.toString()}');
@@ -933,9 +987,13 @@ class Parser
     }
   }
 
+  var overrideTokens:Array<Token> = [];
+
   function nextToken():Void
   {
-    curToken = lexer.nextToken();
+    if (overrideTokens.length > 0) curToken = overrideTokens.pop();
+    else
+      curToken = lexer.nextToken();
   }
 
   function ensure(token:TokenDef):Void

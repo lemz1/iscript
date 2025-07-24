@@ -222,71 +222,78 @@ class Lexer
 
       // String literals
       case '"'.code | '\''.code:
-        var isFormatted:Bool = curChar == '\''.code;
-        if (isFormatted) error('TODO: handle formatted strings', startPos, startPos);
+        var doubleQuotes:Bool = curChar == '"'.code;
         nextChar();
 
-        // 'hello, ${true ? 'world' : 'eric'}' -> "hello, " + (true ? "world" : "eric") + ""
-
-        if (!isFormatted)
+        if (doubleQuotes)
         {
           while (curChar != '"'.code)
           {
-            if (curChar == '\\'.code)
+            if (!escapeCharacter()) nextChar();
+          }
+          nextChar();
+          return make(TKString(source.substring(startPos + 1, pos - 1), doubleQuotes), startPos);
+        }
+        else
+        {
+          // 'hello, ${true ? 'world' : 'eric'}' -> "hello, " + (true ? "world" : "eric") + ""
+          var relativePos:Int = pos;
+          var tokens:Array<Array<Token>> = [];
+          while (curChar != '\''.code)
+          {
+            if (!escapeCharacter())
             {
-              nextChar();
-              if (curChar < '0'.code || curChar > '9'.code)
+              if (curChar == '$'.code)
               {
-                if (curChar == 'x'.code)
+                nextChar();
+                if (curChar != '$'.code)
                 {
-                  nextChar();
-                  for (i in 0...2)
+                  if (curChar != '{'.code)
                   {
-                    if ((curChar >= '0'.code && curChar <= '9'.code)
-                      || (curChar >= 'a'.code || curChar <= 'f'.code)
-                      || (curChar >= 'A'.code || curChar <= 'F'.code)) nextChar();
+                    if (curChar == '_'.code
+                      || (curChar >= 'a'.code && curChar <= 'z'.code)
+                      || (curChar >= 'A'.code && curChar <= 'Z'.code))
+                    {
+                      tokens.push([make(TKString(source.substring(relativePos, pos - 1), false), relativePos)]);
+                      tokens.push([nextToken()]);
+                      relativePos = pos;
+                    }
                     else
-                      error('Invalid escape sequence', pos - 2 - i, pos - 1);
+                    {
+                      nextChar();
+                    }
                   }
-                }
-                else if (curChar == 'u'.code)
-                {
-                  nextChar();
-                  for (i in 0...4)
+                  else
                   {
-                    if (curChar >= '0'.code && curChar <= '9'.code) nextChar();
-                    else
-                      error('Invalid escape sequence', pos - 2 - i, pos - 1);
+                    tokens.push([make(TKString(source.substring(relativePos, pos - 1), false), relativePos)]);
+                    var bracesFound:Int = 1;
+                    nextChar();
+                    var format:Array<Token> = [];
+                    while (bracesFound > 0)
+                    {
+                      var token:Token = nextToken();
+                      if (token.token == TKBrOpen) bracesFound++;
+                      else if (token.token == TKBrClosed) bracesFound--;
+                      if (bracesFound > 0) format.push(token);
+                    }
+                    tokens.push(format);
+                    relativePos = pos;
                   }
                 }
                 else
                 {
-                  if (!ESCAPE_SEQUENCES.contains(curChar)) error('Invalid escape sequence', pos - 1, pos);
                   nextChar();
                 }
               }
               else
               {
-                error('Invalid escape sequence', pos - 2, pos);
+                nextChar();
               }
             }
           }
+          if (relativePos != pos) tokens.push([make(TKString(source.substring(relativePos, pos), false), relativePos)]);
           nextChar();
-
-          return make(TKString(source.substring(startPos + 1, pos - 1), true), startPos);
-        }
-        else
-        {
-          var isEscaped:Bool = false;
-          while (curChar != '\''.code || isEscaped)
-          {
-            if (curChar == '\\'.code && !isEscaped) isEscaped = true;
-            else
-              isEscaped = false;
-
-            nextChar();
-          }
-          nextChar();
+          return make(TKFormattedString(source.substring(startPos + 1, pos - 1), tokens), startPos);
         }
 
       // Identifiers
@@ -351,6 +358,50 @@ class Lexer
         return make(TKOp(String.fromCharCode(c)), startPos);
     }
     throw 'Should not reach here: $curChar';
+  }
+
+  function escapeCharacter():Bool
+  {
+    if (curChar == '\\'.code)
+    {
+      nextChar();
+      if (curChar < '0'.code || curChar > '9'.code)
+      {
+        if (curChar == 'x'.code)
+        {
+          nextChar();
+          for (i in 0...2)
+          {
+            if ((curChar >= '0'.code && curChar <= '9'.code)
+              || (curChar >= 'a'.code || curChar <= 'f'.code)
+              || (curChar >= 'A'.code || curChar <= 'F'.code)) nextChar();
+            else
+              error('Invalid escape sequence', pos - 2 - i, pos - 1);
+          }
+        }
+        else if (curChar == 'u'.code)
+        {
+          nextChar();
+          for (i in 0...4)
+          {
+            if (curChar >= '0'.code && curChar <= '9'.code) nextChar();
+            else
+              error('Invalid escape sequence', pos - 2 - i, pos - 1);
+          }
+        }
+        else
+        {
+          if (!ESCAPE_SEQUENCES.contains(curChar)) error('Invalid escape sequence', pos - 1, pos);
+          nextChar();
+        }
+      }
+      else
+      {
+        error('Invalid escape sequence', pos - 2, pos);
+      }
+      return true;
+    }
+    return false;
   }
 
   function nextChar():Int

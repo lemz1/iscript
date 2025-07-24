@@ -30,7 +30,7 @@ enum TokenDef
   TKIdent(name:String);
   TKOp(op:String);
   TKMeta(name:String);
-  TKFormattedString(tokens:Array<Token>);
+  TKFormattedString(value:String, tokens:Array<Array<Token>>);
 }
 
 typedef Token =

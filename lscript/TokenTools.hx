@@ -52,8 +52,8 @@ class TokenTools
         return op;
       case TKMeta(name):
         return '@${name}';
-      case TKFormattedString(tokens):
-        return [for (token in tokens) '"${token.token.toString()}"'].join('+ ');
+      case TKFormattedString(value, _):
+        return '\'${value}\'';
     }
   }
 }
