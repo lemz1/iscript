@@ -26,10 +26,11 @@ enum TokenDef
   TKEqualsArrow; // =>
   TKInt(value:String);
   TKFloat(value:String);
-  TKString(value:String, isFormatted:Bool);
+  TKString(value:String, doubleQuotes:Bool);
   TKIdent(name:String);
   TKOp(op:String);
   TKMeta(name:String);
+  TKFormattedString(tokens:Array<Token>);
 }
 
 typedef Token =

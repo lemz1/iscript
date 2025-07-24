@@ -44,14 +44,16 @@ class TokenTools
         return value;
       case TKFloat(value):
         return value;
-      case TKString(value, isFormatted):
-        return '${isFormatted ? "'" : '"'}${value}${isFormatted ? "'" : '"'}';
+      case TKString(value, doubleQuotes):
+        return '${doubleQuotes ? '"' : "'"}${value}${doubleQuotes ? '"' : "'"}';
       case TKIdent(name):
         return name;
       case TKOp(op):
         return op;
       case TKMeta(name):
         return '@${name}';
+      case TKFormattedString(tokens):
+        return [for (token in tokens) '"${token.token.toString()}"'].join('+ ');
     }
   }
 }

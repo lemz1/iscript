@@ -177,7 +177,7 @@ class Parser
         nextToken();
         return makeExpr(EConst(CFloat(Std.parseFloat(value))), pos.min, pos.max);
 
-      case TKString(value, isFormatted):
+      case TKString(value, doubleQuotes):
         nextToken();
         return makeExpr(EConst(CString(value)), pos.min, pos.max);
 
@@ -1017,7 +1017,8 @@ class ParserError extends haxe.Exception
 
     var minChar:Int = pos.min - lineStart + 1;
     var maxChar:Int = pos.max - lineStart + 1;
-    var squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
+    var squigglyLength:Int = pos.max - pos.min;
+    var squigglyLine:String = ''.rpad(' ', squigglyOffset).rpad('~', squigglyOffset + squigglyLength + 1);
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }

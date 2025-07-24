@@ -6,6 +6,8 @@ using StringTools;
 
 class Lexer
 {
+  static final ESCAPE_SEQUENCES:Array<Int> = ['\\'.code, '\"'.code, '\''.code, 'n'.code, 'r'.code, 't'.code,];
+
   var pos:Int;
   var source:String;
   var origin:String;
@@ -132,7 +134,6 @@ class Lexer
       case c if ((c >= '0'.code && c <= '9'.code) || (c == '.'.code)):
         final firstChar:Int = curChar;
         var isFloat:Bool = firstChar == '.'.code;
-        var isHex:Bool = false;
         nextChar();
 
         if (firstChar == '.'.code && (curChar < '0'.code || curChar > '9'.code))
@@ -155,23 +156,28 @@ class Lexer
 
         if (firstChar == '0'.code && (curChar == 'x'.code || curChar == 'X'.code))
         {
-          isHex = true;
           nextChar();
+          while ((curChar >= '0'.code && curChar <= '9'.code)
+            || (curChar >= 'a'.code && curChar <= 'f'.code)
+            || (curChar >= 'A'.code && curChar <= 'F'.code))
+          {
+            if ((pos - startPos) >= 10) error('Invalid hexadecimal integer: Cannot have more than 8 digits', startPos, pos);
+            nextChar();
+          }
+          return make(TKInt(source.substring(startPos, pos)), startPos);
         }
 
         while (curChar >= '0'.code && curChar <= '9'.code)
         {
-          if (isHex && (startPos - pos) >= 10) error('Invalid hexadecimal number: Cannot have more than 8 digits', startPos, pos);
           nextChar();
         }
 
         if (curChar == '.'.code)
         {
-          if (isHex) error('Invalid hexadecimal number: Cannot have a decimal point in a hexadecimal literal', startPos, pos);
           isFloat = true;
           nextChar();
 
-          if (curChar == '.'.code)
+          if (curChar == '.'.code) // handle `...` operator
           {
             pos--;
             return make(TKInt(source.substring(startPos, pos)), startPos);
@@ -216,21 +222,72 @@ class Lexer
 
       // String literals
       case '"'.code | '\''.code:
-        var quoteChar:Int = curChar;
         var isFormatted:Bool = curChar == '\''.code;
+        if (isFormatted) error('TODO: handle formatted strings', startPos, startPos);
         nextChar();
 
-        var isEscaped:Bool = false;
-        while (curChar != quoteChar || isEscaped)
+        // 'hello, ${true ? 'world' : 'eric'}' -> "hello, " + (true ? "world" : "eric") + ""
+
+        if (!isFormatted)
         {
-          if (curChar == '\\'.code && !isEscaped) isEscaped = true;
-          else
-            isEscaped = false;
+          while (curChar != '"'.code)
+          {
+            if (curChar == '\\'.code)
+            {
+              nextChar();
+              if (curChar < '0'.code || curChar > '9'.code)
+              {
+                if (curChar == 'x'.code)
+                {
+                  nextChar();
+                  for (i in 0...2)
+                  {
+                    if ((curChar >= '0'.code && curChar <= '9'.code)
+                      || (curChar >= 'a'.code || curChar <= 'f'.code)
+                      || (curChar >= 'A'.code || curChar <= 'F'.code)) nextChar();
+                    else
+                      error('Invalid escape sequence', pos - 2 - i, pos - 1);
+                  }
+                }
+                else if (curChar == 'u'.code)
+                {
+                  nextChar();
+                  for (i in 0...4)
+                  {
+                    if (curChar >= '0'.code && curChar <= '9'.code) nextChar();
+                    else
+                      error('Invalid escape sequence', pos - 2 - i, pos - 1);
+                  }
+                }
+                else
+                {
+                  if (!ESCAPE_SEQUENCES.contains(curChar)) error('Invalid escape sequence', pos - 1, pos);
+                  nextChar();
+                }
+              }
+              else
+              {
+                error('Invalid escape sequence', pos - 2, pos);
+              }
+            }
+          }
+          nextChar();
+
+          return make(TKString(source.substring(startPos + 1, pos - 1), true), startPos);
+        }
+        else
+        {
+          var isEscaped:Bool = false;
+          while (curChar != '\''.code || isEscaped)
+          {
+            if (curChar == '\\'.code && !isEscaped) isEscaped = true;
+            else
+              isEscaped = false;
+
+            nextChar();
+          }
           nextChar();
         }
-        nextChar();
-
-        return make(TKString(source.substring(startPos + 1, pos - 1), isFormatted), startPos);
 
       // Identifiers
       case c if ((c >= 'a'.code && c <= 'z'.code) || (c >= 'A'.code && c <= 'Z'.code) || c == '_'.code):
@@ -372,9 +429,10 @@ class LexerError extends haxe.Exception
 
     if (minLine != maxLine) return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
 
-    final minChar:Int = pos.min - lineStart + 1;
-    final maxChar:Int = pos.max - lineStart + 1;
-    final squigglyLine:String = ''.rpad(' ', squigglyOffset) + '~';
+    var minChar:Int = pos.min - lineStart + 1;
+    var maxChar:Int = pos.max - lineStart + 1;
+    var squigglyLength:Int = pos.max - pos.min;
+    var squigglyLine:String = ''.rpad(' ', squigglyOffset).rpad('~', squigglyOffset + squigglyLength + 1);
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }
