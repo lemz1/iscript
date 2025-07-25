@@ -960,7 +960,7 @@ class Parser
         {
           var fieldName:String;
           var fieldType:ComplexType;
-          var fieldMeta:Array<Metadata> = [];
+          var fieldMeta:Metadata = [];
           var shouldBreak:Bool = false;
 
           while (true)
@@ -1083,7 +1083,7 @@ class Parser
     return type;
   }
 
-  function parseMetadata():Metadata
+  function parseMetadata():MetadataEntry
   {
     var name:String = switch (curToken.token)
     {

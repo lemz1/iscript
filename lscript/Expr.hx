@@ -48,17 +48,19 @@ typedef TypePath =
   params:Array<ComplexType>,
 }
 
-typedef Metadata =
+typedef MetadataEntry =
 {
   name:String,
   params:Array<Expr>
 };
 
+typedef Metadata = Array<MetadataEntry>;
+
 typedef Anonymous =
 {
   name:String,
   type:ComplexType,
-  meta:Array<Metadata>,
+  meta:Metadata,
 }
 
 enum ComplexTypeDef
@@ -150,3 +152,72 @@ typedef Expr =
   expr:ExprDef,
   pos:Position,
 };
+
+enum Access
+{
+  APublic;
+  APrivate;
+  AStatic;
+  AExtern;
+  AInline;
+  AMacro;
+  ADynamic;
+  AOverride;
+  AFinal;
+}
+
+enum ClassFieldType
+{
+  CFVar(?type:ComplexType, ?expr:Expr);
+  CFProperty(get:String, set:String, ?type:ComplexType, ?expr:Expr);
+  CFFunction(args:Array<Argument>, expr:Expr, ?ret:ComplexType);
+}
+
+typedef ClassField =
+{
+  type:ClassFieldType,
+  access:Array<Access>,
+  meta:Metadata,
+  pos:Position,
+}
+
+typedef ClassType =
+{
+  pack:Array<String>,
+  name:String,
+  params:Array<ComplexType>,
+  extend:Null<TypePath>,
+  members:Array<ClassField>,
+  statics:Array<ClassField>,
+  meta:Metadata,
+}
+
+typedef EnumConstruct =
+{
+  name:String,
+  type:ComplexType,
+}
+
+typedef EnumType =
+{
+  pack:Array<String>,
+  name:String,
+  params:Array<ComplexType>,
+  fields:Array<String>,
+  constructs:Array<EnumConstruct>,
+  meta:Metadata,
+}
+
+enum ModuleTypeDef
+{
+  MTPackage(pack:Array<String>);
+  MTClass(type:ClassType);
+  MTEnum(type:EnumType);
+  MTTypedef(path:TypePath);
+}
+
+typedef ModuleType =
+{
+  type:ModuleTypeDef,
+  pos:Position,
+}
