@@ -110,7 +110,7 @@ typedef ObjectField =
 typedef Case =
 {
   values:Array<Expr>,
-  ?expr:Expr,
+  expr:Expr,
 }
 
 enum ExprDef

@@ -115,11 +115,11 @@ class Parser
       case EFor(_, _, expr1):
         return isBlock(expr1);
 
-      case EIf(_, _, _):
-        return true;
+      case EIf(_, expr1, expr2):
+        return expr2 != null ? isBlock(expr2) : isBlock(expr1);
 
-      case EWhile(_, _, doWhile):
-        return !doWhile;
+      case EWhile(_, expr, doWhile):
+        return doWhile ? false : isBlock(expr);
 
       case ESwitch(_, _, _):
         return true;
@@ -356,12 +356,12 @@ class Parser
         var cond:Expr = parseExpr();
         ensure(TKPClosed);
         nextToken();
-        var expr1:Expr = parseFullExpr();
+        var expr1:Expr = parseExpr();
         var expr2:Null<Expr> = null;
         if (maybe(TKIdent('else')))
         {
           nextToken();
-          expr2 = parseFullExpr();
+          expr2 = parseExpr();
         }
         return makeExpr(EIf(cond, expr1, expr2), pos.min, expr2?.pos.max ?? expr1.pos.max);
 
@@ -385,8 +385,77 @@ class Parser
         var cond:Expr = parseExpr();
         ensure(TKPClosed);
         nextToken();
-        var expr:Expr = parseFullExpr();
+        var expr:Expr = parseExpr();
         return makeExpr(EWhile(cond, expr, false), pos.min, expr.pos.max);
+
+      case 'switch':
+        nextToken();
+        ensure(TKPOpen);
+        nextToken();
+        var expr:Expr = parseExpr();
+        ensure(TKPClosed);
+        nextToken();
+
+        ensure(TKBrOpen);
+        nextToken();
+        var cases:Array<Case> = [];
+        var defaultExpr:Null<Expr> = null;
+        while (!maybe(TKBrClosed))
+        {
+          if (maybe(TKIdent('default')))
+          {
+            if (defaultExpr != null) error('Duplicate default');
+            nextToken();
+            ensure(TKColon);
+            nextToken();
+            var exprs:Array<Expr> = [];
+            while (!maybe(TKBrClosed) && !maybe(TKIdent('case')) && !maybe(TKIdent('default')))
+            {
+              var expr1:Expr = parseFullExpr();
+              exprs.push(expr1);
+            }
+            var exprPosMin:Int = exprs.length > 0 ? exprs[0].pos.min : pos.min;
+            var exprPosMax:Int = exprs.length > 0 ? exprs[exprs.length - 1].pos.max : pos.max;
+            defaultExpr = makeExpr(EBlock(exprs), exprPosMin, exprPosMax);
+          }
+          else if (maybe(TKIdent('case')))
+          {
+            nextToken();
+            var values:Array<Expr> = [];
+            while (true)
+            {
+              var value:Expr = parseExpr();
+              values.push(value);
+              if (!maybe(TKOp('|'))) break;
+              nextToken();
+            }
+            ensure(TKColon);
+            nextToken();
+            var exprs:Array<Expr> = [];
+            while (!maybe(TKBrClosed) && !maybe(TKIdent('case')) && !maybe(TKIdent('default')))
+            {
+              var expr1:Expr = parseFullExpr();
+              exprs.push(expr1);
+            }
+            var exprPosMin:Int = exprs.length > 0 ? exprs[0].pos.min : pos.min;
+            var exprPosMax:Int = exprs.length > 0 ? exprs[exprs.length - 1].pos.max : pos.max;
+            var caseExpr:Expr = makeExpr(EBlock(exprs), exprPosMin, exprPosMax);
+            cases.push(
+              {
+                values: values,
+                expr: caseExpr
+              });
+          }
+          else
+          {
+            error('Expected case or default but got ${curToken.token.toString()}');
+          }
+        }
+        ensure(TKBrClosed);
+        pos.max = curToken.pos.max;
+        nextToken();
+
+        return makeExpr(ESwitch(expr, cases, defaultExpr), pos.min, pos.max);
 
       case 'var':
         nextToken();
@@ -404,9 +473,6 @@ class Parser
         }
 
         return makeExpr(EVars(vars), pos.min, maxPos);
-
-      case 'else':
-        return error('Unexpected else');
 
       default:
         nextToken();
