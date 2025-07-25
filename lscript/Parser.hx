@@ -429,6 +429,16 @@ class Parser
               if (!maybe(TKOp('|'))) break;
               nextToken();
             }
+            var guard:Null<Expr> = null;
+            if (maybe(TKIdent('if')))
+            {
+              nextToken();
+              ensure(TKPOpen);
+              nextToken();
+              guard = parseExpr();
+              ensure(TKPClosed);
+              nextToken();
+            }
             ensure(TKColon);
             nextToken();
             var exprs:Array<Expr> = [];
@@ -443,7 +453,8 @@ class Parser
             cases.push(
               {
                 values: values,
-                expr: caseExpr
+                expr: caseExpr,
+                guard: guard
               });
           }
           else

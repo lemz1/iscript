@@ -111,6 +111,7 @@ typedef Case =
 {
   values:Array<Expr>,
   expr:Expr,
+  ?guard:Expr,
 }
 
 enum ExprDef

@@ -87,7 +87,7 @@ class ExprTools
 
       case ESwitch(expr1, cases, defaultExpr):
         return
-          'switch (${expr1.expr.toString()}) {\n${applyTab([for (case1 in cases) 'case ${[for (value in case1.values) value.expr.toString()].join(' | ')}:\n${case1.expr.expr.toString()}'].join('\n'))}${defaultExpr != null ? applyTab('${cases.length > 0 ? '\n' : ''}default:\n${defaultExpr.expr.toString()}') : ''}\n}';
+          'switch (${expr1.expr.toString()}) {\n${applyTab([for (case1 in cases) 'case ${[for (value in case1.values) value.expr.toString()].join(' | ')}${case1.guard != null ? ' if (${case1.guard.expr.toString()})' : ''}:\n${case1.expr.expr.toString()}'].join('\n'))}${defaultExpr != null ? applyTab('${cases.length > 0 ? '\n' : ''}default:\n${defaultExpr.expr.toString()}') : ''}\n}';
 
       case ETry(expr1, name, ecatch):
         return 'try ${expr1.expr.toString()} catch (${name}) ${ecatch.expr.toString()}';
