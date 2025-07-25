@@ -115,11 +115,11 @@ class Parser
       case EFor(_, _, expr1):
         return isBlock(expr1);
 
-      case EIf(_, expr1, expr2):
-        return expr2 != null ? isBlock(expr2) : isBlock(expr1);
+      case EIf(_, _, _):
+        return true;
 
-      case EWhile(_, expr1, doWhile):
-        return doWhile ? false : isBlock(expr1);
+      case EWhile(_, _, doWhile):
+        return !doWhile;
 
       case ESwitch(_, _, _):
         return true;
@@ -357,17 +357,43 @@ class Parser
         ensure(TKPClosed);
         nextToken();
         var expr1:Expr = parseFullExpr();
-        expr1 = makeExpr(EBlock([expr1]), expr1.pos.min, expr1.pos.max);
         var expr2:Null<Expr> = null;
         switch (curToken.token)
         {
           case TKIdent('else'):
             nextToken();
             expr2 = parseFullExpr();
-            expr2 = makeExpr(EBlock([expr2]), expr2.pos.min, expr2.pos.max);
           default:
         }
         return makeExpr(EIf(cond, expr1, expr2), pos.min, expr2?.pos.max ?? expr1.pos.max);
+
+      case 'do':
+        nextToken();
+        var expr:Expr = parseExpr();
+        switch (curToken.token)
+        {
+          case TKIdent('while'):
+            nextToken();
+          default:
+            error('Expected while but got ${curToken.token.toString()}');
+        }
+        ensure(TKPOpen);
+        nextToken();
+        var cond:Expr = parseExpr();
+        ensure(TKPClosed);
+        pos.max = curToken.pos.max;
+        nextToken();
+        return makeExpr(EWhile(cond, expr, true), pos.min, pos.max);
+
+      case 'while':
+        nextToken();
+        ensure(TKPOpen);
+        nextToken();
+        var cond:Expr = parseExpr();
+        ensure(TKPClosed);
+        nextToken();
+        var expr:Expr = parseFullExpr();
+        return makeExpr(EWhile(cond, expr, false), pos.min, expr.pos.max);
 
       case 'var':
         nextToken();

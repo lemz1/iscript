@@ -12,7 +12,7 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass("if (true) a; else 5;");
+    assertPass("while (true) 5; do 10 while (false);");
   }
 
   function assertPass(code:String):Void

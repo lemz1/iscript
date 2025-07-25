@@ -132,7 +132,7 @@ enum ExprDef
   EBlock(exprs:Array<Expr>);
   EFor(name:String, it:Expr, expr:Expr);
   EIf(cond:Expr, expr1:Expr, ?expr2:Expr);
-  EWhile(cond:Expr, expr1:Expr, doWhile:Bool);
+  EWhile(cond:Expr, expr:Expr, doWhile:Bool);
   ESwitch(expr:Expr, cases:Array<Case>, ?defaultExpr:Expr);
   ETry(expr:Expr, name:String, ecatch:Expr);
   EThrow(expr:Expr);
