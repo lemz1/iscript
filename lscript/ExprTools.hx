@@ -80,7 +80,7 @@ class ExprTools
         return 'for (${name} in ${it.expr.toString()}) ${expr1.expr.toString()}';
 
       case EIf(cond, expr1, expr2):
-        return 'if (${cond.expr.toString()}) ${expr1.expr.toString()};${expr2 != null ? ' else ${expr2.expr.toString()};' : ''}';
+        return 'if (${cond.expr.toString()}) ${expr1.expr.toString()};${expr2 != null ? ' else ${expr2.expr.toString()}' : ''}';
 
       case EWhile(cond, expr1, doWhile):
         return '${doWhile ? 'do ${expr1.expr.toString()} while (${cond.expr.toString()})' : 'while (${cond.expr.toString()}) ${expr1.expr.toString()}'}';

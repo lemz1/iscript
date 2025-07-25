@@ -358,25 +358,18 @@ class Parser
         nextToken();
         var expr1:Expr = parseFullExpr();
         var expr2:Null<Expr> = null;
-        switch (curToken.token)
+        if (maybe(TKIdent('else')))
         {
-          case TKIdent('else'):
-            nextToken();
-            expr2 = parseFullExpr();
-          default:
+          nextToken();
+          expr2 = parseFullExpr();
         }
         return makeExpr(EIf(cond, expr1, expr2), pos.min, expr2?.pos.max ?? expr1.pos.max);
 
       case 'do':
         nextToken();
         var expr:Expr = parseExpr();
-        switch (curToken.token)
-        {
-          case TKIdent('while'):
-            nextToken();
-          default:
-            error('Expected while but got ${curToken.token.toString()}');
-        }
+        ensure(TKIdent('while'));
+        nextToken();
         ensure(TKPOpen);
         nextToken();
         var cond:Expr = parseExpr();
