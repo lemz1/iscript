@@ -351,7 +351,23 @@ class Parser
 
       case 'if':
         nextToken();
-        return error('');
+        ensure(TKPOpen);
+        nextToken();
+        var cond:Expr = parseExpr();
+        ensure(TKPClosed);
+        nextToken();
+        var expr1:Expr = parseFullExpr();
+        expr1 = makeExpr(EBlock([expr1]), expr1.pos.min, expr1.pos.max);
+        var expr2:Null<Expr> = null;
+        switch (curToken.token)
+        {
+          case TKIdent('else'):
+            nextToken();
+            expr2 = parseFullExpr();
+            expr2 = makeExpr(EBlock([expr2]), expr2.pos.min, expr2.pos.max);
+          default:
+        }
+        return makeExpr(EIf(cond, expr1, expr2), pos.min, expr2?.pos.max ?? expr1.pos.max);
 
       case 'var':
         nextToken();
@@ -369,6 +385,9 @@ class Parser
         }
 
         return makeExpr(EVars(vars), pos.min, maxPos);
+
+      case 'else':
+        return error('Unexpected else');
 
       default:
         nextToken();
