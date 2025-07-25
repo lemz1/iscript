@@ -83,7 +83,7 @@ class ExprTools
         return 'if (${cond.expr.toString()}) ${expr1.expr.toString()};${expr2 != null ? ' else ${expr2.expr.toString()};' : ''}';
 
       case EWhile(cond, expr1, doWhile):
-        return '${doWhile ? 'do ${expr1.expr.toString()} while (${cond.expr.toString()})' : 'while (${cond.expr.toString()}) ${expr1.expr.toString()};'}';
+        return '${doWhile ? 'do ${expr1.expr.toString()} while (${cond.expr.toString()})' : 'while (${cond.expr.toString()}) ${expr1.expr.toString()}'}';
 
       case ESwitch(expr1, cases, defaultExpr):
         return
