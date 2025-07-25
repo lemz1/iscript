@@ -12,7 +12,7 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass("'hello, ${world}';");
+    assertPass("var hello = 'hello'; var world = 'world'; var helloWorld = '${hello}$world';");
   }
 
   function assertPass(code:String):Void

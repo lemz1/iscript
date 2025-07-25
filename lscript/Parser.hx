@@ -177,9 +177,11 @@ class Parser
         nextToken();
         return makeExpr(EConst(CFloat(Std.parseFloat(value))), pos.min, pos.max);
 
-      case TKString(value, _):
-        nextToken();
-        return makeExpr(EConst(CString(value)), pos.min, pos.max);
+      case TKDoubleQuote:
+        return parseString();
+
+      case TKSingleQuote:
+        return parseFormattedString();
 
       case TKIdent(_):
         return parseIdent();
@@ -196,60 +198,88 @@ class Parser
       case TKOp(_):
         return parseUnopPrefix();
 
-      case TKFormattedString(_, _):
-        return parseFormattedString();
-
       default:
         return error('Unexpected ${curToken.token.toString()}');
     }
   }
 
+  function parseString():Expr
+  {
+    ensure(TKDoubleQuote);
+    var pos:Position = curToken.pos;
+    nextToken();
+    switch (curToken.token)
+    {
+      case TKString(value):
+        nextToken();
+        ensure(TKDoubleQuote);
+        pos.max = curToken.pos.max;
+        nextToken();
+        return makeExpr(EConst(CString(value)), pos.min, pos.max);
+      default:
+        return error('Expected a string but got ${curToken.token.toString()}', pos);
+    }
+  }
+
   function parseFormattedString():Expr
   {
+    ensure(TKSingleQuote);
     var pos:Position = curToken.pos;
-
-    var tokens:Array<Array<Token>> = switch (curToken.token)
+    nextToken();
+    var expr:Null<Expr> = null;
+    var string:String = '';
+    while (!maybe(TKSingleQuote))
     {
-      case TKFormattedString(_, tokens):
-        tokens;
-      default:
-        error('Expected formatted string but got ${curToken.token.toString()}', pos);
+      switch (curToken.token)
+      {
+        case TKString(value):
+          string += value;
+          pos.max = curToken.pos.max;
+          nextToken();
+
+        case TKDollar:
+          if (string.length > 0 || expr == null)
+          {
+            var stringExpr:Expr = makeExpr(EConst(CString(string)), pos.min, pos.max);
+            if (expr == null) expr = stringExpr;
+            else
+              expr = makeExpr(EBinop('+', expr, stringExpr), expr.pos.min, pos.max);
+          }
+          string = '';
+          nextToken();
+          if (maybe(TKBrOpen))
+          {
+            nextToken();
+            var formatExpr:Expr = parseExpr();
+            ensure(TKBrClosed);
+            pos.max = curToken.pos.max;
+            nextToken();
+            expr = makeExpr(EBinop('+', expr, makeExpr(EParent(formatExpr), formatExpr.pos.min, formatExpr.pos.max)), expr.pos.min, pos.max);
+          }
+          else
+          {
+            var identExpr:Expr = parseIdent();
+            switch (identExpr.expr)
+            {
+              case EIdent(_):
+              default:
+                error('Expected an identifier', identExpr.pos);
+            }
+            pos.max = identExpr.pos.max;
+            expr = makeExpr(EBinop('+', expr, identExpr), expr.pos.min, pos.max);
+          }
+
+        default:
+          return error('Unexpected ${curToken.token.toString()}', pos);
+      }
     }
+    pos.max = curToken.pos.max;
     nextToken();
 
-    if (tokens.length == 1)
-    {
-      switch (tokens[0][0].token)
-      {
-        case TKString(value, _):
-          return makeExpr(EConst(CString(value)), pos.min, pos.max);
-        default:
-          error('Expected a string but got ${curToken.token.toString()}');
-      }
-    }
+    if (string.length == 0 && expr != null) return expr;
 
-    var exprs:Array<Expr> = [];
-    for (format in tokens)
-    {
-      overrideTokens.push(curToken);
-      overrideTokens.push({token: TKPClosed, pos: format[format.length - 1].pos});
-      for (i in 0...format.length)
-      {
-        var index = format.length - i - 1;
-        overrideTokens.push(format[index]);
-      }
-      curToken = {token: TKPOpen, pos: format[0].pos};
-      var expr:Expr = parseExpr();
-      exprs.push(expr);
-    }
-
-    var expr:Expr = exprs[0];
-    for (i in 1...exprs.length)
-    {
-      expr = makeExpr(EBinop('+', expr, exprs[i]), expr.pos.min, exprs[i].pos.max);
-    }
-
-    return expr;
+    var stringExpr:Expr = makeExpr(EConst(CString(string)), pos.min, pos.max);
+    return expr != null ? makeExpr(EBinop('+', expr, stringExpr), expr.pos.min, pos.max) : stringExpr;
   }
 
   function parseUnopPrefix():Expr
@@ -987,13 +1017,9 @@ class Parser
     }
   }
 
-  var overrideTokens:Array<Token> = [];
-
   function nextToken():Void
   {
-    if (overrideTokens.length > 0) curToken = overrideTokens.pop();
-    else
-      curToken = lexer.nextToken();
+    curToken = lexer.nextToken();
   }
 
   function ensure(token:TokenDef):Void

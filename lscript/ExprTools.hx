@@ -3,6 +3,7 @@ package lscript;
 import lscript.Expr;
 
 using lscript.Tools;
+using StringTools;
 
 class ExprTools
 {

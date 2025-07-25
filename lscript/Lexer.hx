@@ -13,6 +13,16 @@ class Lexer
   var origin:String;
   var curChar:Int;
 
+  var inDoubleQuotes:Bool;
+
+  var formattedStrings:Array<FormattedString>;
+  var curFormattedString(get, never):Null<FormattedString>;
+
+  function get_curFormattedString():Null<FormattedString>
+  {
+    return formattedStrings.length > 0 ? formattedStrings[formattedStrings.length - 1] : null;
+  }
+
   /**
    * @param source The source code to tokenize.
    * @param origin  The origin for error reporting, defaults to 'LScript'.
@@ -26,6 +36,8 @@ class Lexer
     this.source = source;
     this.origin = origin;
     this.curChar = source.fastCodeAt(pos);
+    this.inDoubleQuotes = false;
+    this.formattedStrings = [];
   }
 
   /**
@@ -37,16 +49,72 @@ class Lexer
   {
     if (isEof()) return make(TKEof, pos);
 
-    while ((curChar >= '\t'.code && curChar <= '\r'.code) || (curChar == ' '.code))
+    if (curFormattedString == null)
     {
-      nextChar();
-      if (isEof()) return make(TKEof, pos);
+      while ((curChar >= '\t'.code && curChar <= '\r'.code) || (curChar == ' '.code))
+      {
+        nextChar();
+        if (isEof()) return make(TKEof, pos);
+      }
     }
 
-    final startPos:Int = pos;
+    var startPos:Int = pos;
 
     switch (curChar)
     {
+      case c if (inDoubleQuotes && c != '"'.code):
+        while (curChar != '"'.code)
+          if (!escapeCharacter()) nextChar();
+        return make(TKString(source.substring(startPos, pos)), startPos);
+
+      case c if (curFormattedString != null && !curFormattedString.inFormat && c != '\''.code):
+        while (curChar != '\''.code)
+        {
+          if (escapeCharacter()) continue;
+
+          if (curChar == '$'.code)
+          {
+            if (!curFormattedString.dollar)
+            {
+              curFormattedString.dollar = true;
+              return make(TKString(source.substring(startPos, pos)), startPos);
+            }
+            else
+            {
+              nextChar();
+              if (curChar == '_'.code || (curChar >= 'a'.code && curChar <= 'z'.code) || (curChar >= 'A'.code && curChar <= 'Z'.code))
+              {
+                curFormattedString.inFormat = true;
+                return make(TKDollar, startPos);
+              }
+              else if (curChar == '{'.code)
+              {
+                curFormattedString.inFormat = true;
+                curFormattedString.dollar = false;
+                return make(TKDollar, startPos);
+              }
+              else
+              {
+                curFormattedString.dollar = false;
+                if (curChar == '\''.code)
+                {
+                  return make(TKString('$'), startPos);
+                }
+                else
+                {
+                  if (curChar == '$'.code) startPos++;
+                  nextChar();
+                }
+              }
+            }
+          }
+          else
+          {
+            nextChar();
+          }
+        }
+        return make(TKString(source.substring(startPos, pos)), startPos);
+
       case '('.code:
         nextChar();
         return make(TKPOpen, startPos);
@@ -64,12 +132,35 @@ class Lexer
         return make(TKBkClosed, startPos);
 
       case '{'.code:
+        if (curFormattedString != null) curFormattedString.braceCount++;
         nextChar();
         return make(TKBrOpen, startPos);
 
       case '}'.code:
+        if (curFormattedString != null)
+        {
+          curFormattedString.braceCount--;
+          if (curFormattedString.braceCount == 0) curFormattedString.inFormat = false;
+        }
         nextChar();
         return make(TKBrClosed, startPos);
+
+      case '"'.code:
+        inDoubleQuotes = !inDoubleQuotes;
+        nextChar();
+        return make(TKDoubleQuote, startPos);
+
+      case '\''.code:
+        if (curFormattedString == null || curFormattedString.inFormat)
+        {
+          formattedStrings.push({inFormat: false, dollar: false, braceCount: 0});
+        }
+        else
+        {
+          formattedStrings.pop();
+        }
+        nextChar();
+        return make(TKSingleQuote, startPos);
 
       case ','.code:
         nextChar();
@@ -87,6 +178,10 @@ class Lexer
       case ';'.code:
         nextChar();
         return make(TKSemicolon, startPos);
+
+      case '$'.code:
+        nextChar();
+        return make(TKDollar, startPos);
 
       case '?'.code:
         nextChar();
@@ -220,84 +315,13 @@ class Lexer
         else
           return make(TKInt(source.substring(startPos, pos)), startPos);
 
-      // String literals
-      case '"'.code | '\''.code:
-        var doubleQuotes:Bool = curChar == '"'.code;
-        nextChar();
-
-        if (doubleQuotes)
-        {
-          while (curChar != '"'.code)
-          {
-            if (!escapeCharacter()) nextChar();
-          }
-          nextChar();
-          return make(TKString(source.substring(startPos + 1, pos - 1), doubleQuotes), startPos);
-        }
-        else
-        {
-          // 'hello, ${true ? 'world' : 'eric'}' -> "hello, " + (true ? "world" : "eric") + ""
-          var relativePos:Int = pos;
-          var tokens:Array<Array<Token>> = [];
-          while (curChar != '\''.code)
-          {
-            if (!escapeCharacter())
-            {
-              if (curChar == '$'.code)
-              {
-                nextChar();
-                if (curChar != '$'.code)
-                {
-                  if (curChar != '{'.code)
-                  {
-                    if (curChar == '_'.code
-                      || (curChar >= 'a'.code && curChar <= 'z'.code)
-                      || (curChar >= 'A'.code && curChar <= 'Z'.code))
-                    {
-                      tokens.push([make(TKString(source.substring(relativePos, pos - 1), false), relativePos)]);
-                      tokens.push([nextToken()]);
-                      relativePos = pos;
-                    }
-                    else
-                    {
-                      nextChar();
-                    }
-                  }
-                  else
-                  {
-                    tokens.push([make(TKString(source.substring(relativePos, pos - 1), false), relativePos)]);
-                    var bracesFound:Int = 1;
-                    nextChar();
-                    var format:Array<Token> = [];
-                    while (bracesFound > 0)
-                    {
-                      var token:Token = nextToken();
-                      if (token.token == TKBrOpen) bracesFound++;
-                      else if (token.token == TKBrClosed) bracesFound--;
-                      if (bracesFound > 0) format.push(token);
-                    }
-                    tokens.push(format);
-                    relativePos = pos;
-                  }
-                }
-                else
-                {
-                  nextChar();
-                }
-              }
-              else
-              {
-                nextChar();
-              }
-            }
-          }
-          if (relativePos != pos) tokens.push([make(TKString(source.substring(relativePos, pos), false), relativePos)]);
-          nextChar();
-          return make(TKFormattedString(source.substring(startPos + 1, pos - 1), tokens), startPos);
-        }
-
       // Identifiers
       case c if ((c >= 'a'.code && c <= 'z'.code) || (c >= 'A'.code && c <= 'Z'.code) || c == '_'.code):
+        if (curFormattedString != null && curFormattedString.dollar)
+        {
+          curFormattedString.dollar = false;
+          curFormattedString.inFormat = false;
+        }
         nextChar();
 
         while ((curChar >= 'a'.code && curChar <= 'z'.code)
@@ -356,8 +380,10 @@ class Lexer
       case c if (c == '!'.code || c == '~'.code):
         nextChar();
         return make(TKOp(String.fromCharCode(c)), startPos);
+
+      default:
+        throw 'Should not reach here: $curChar';
     }
-    throw 'Should not reach here: $curChar';
   }
 
   function escapeCharacter():Bool
@@ -487,3 +513,10 @@ class LexerError extends haxe.Exception
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }
+
+typedef FormattedString =
+{
+  inFormat:Bool,
+  dollar:Bool,
+  braceCount:Int,
+};

@@ -16,21 +16,23 @@ enum TokenDef
   TKBkClosed; // ]
   TKBrOpen; // {
   TKBrClosed; // }
+  TKDoubleQuote; // "
+  TKSingleQuote; // '
   TKComma; // ,
   TKDot; // .
   TKColon; // :
   TKSemicolon; // ;
+  TKDollar; // $
   TKQuestion; // ?
   TKQuestionDot; // ?.
   TKArrow; // ->
   TKEqualsArrow; // =>
   TKInt(value:String);
   TKFloat(value:String);
-  TKString(value:String, doubleQuotes:Bool);
+  TKString(value:String);
   TKIdent(name:String);
   TKOp(op:String);
   TKMeta(name:String);
-  TKFormattedString(value:String, tokens:Array<Array<Token>>);
 }
 
 typedef Token =

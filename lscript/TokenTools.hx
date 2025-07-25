@@ -24,6 +24,10 @@ class TokenTools
         return '{';
       case TKBrClosed:
         return '}';
+      case TKDoubleQuote:
+        return '"';
+      case TKSingleQuote:
+        return '\'';
       case TKComma:
         return ',';
       case TKDot:
@@ -32,6 +36,8 @@ class TokenTools
         return ':';
       case TKSemicolon:
         return ';';
+      case TKDollar:
+        return '$';
       case TKQuestion:
         return '?';
       case TKQuestionDot:
@@ -41,19 +47,17 @@ class TokenTools
       case TKEqualsArrow:
         return '=>';
       case TKInt(value):
-        return value;
+        return '${value}';
       case TKFloat(value):
+        return '${value}';
+      case TKString(value):
         return value;
-      case TKString(value, doubleQuotes):
-        return '${doubleQuotes ? '"' : "'"}${value}${doubleQuotes ? '"' : "'"}';
       case TKIdent(name):
         return name;
       case TKOp(op):
         return op;
       case TKMeta(name):
         return '@${name}';
-      case TKFormattedString(value, _):
-        return '\'${value}\'';
     }
   }
 }
