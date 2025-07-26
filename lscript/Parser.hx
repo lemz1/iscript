@@ -45,14 +45,12 @@ class Parser
     '%' => 12,
     'is' => 13,
   ];
-
   static final RIGHT_ASSOCIATIVE:Array<String> = [
     '=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '>>>=', '|=', '&=', '^=', '??=', '=>', '??'
   ];
 
   var source:String;
   var origin:String;
-
   var lexer:Lexer;
   var curToken:Token;
 
@@ -76,8 +74,10 @@ class Parser
     nextToken();
     while (curToken.token != TKEof)
     {
-      var expr:Expr = parseFullExpr();
-      exprs.push(expr);
+      var type:ModuleType = parseModuleType();
+      trace(type.type);
+      // var expr:Expr = parseFullExpr();
+      // exprs.push(expr);
     }
 
     if (exprs.length == 1 && isBlock(exprs[0])) return exprs[0];
@@ -88,32 +88,157 @@ class Parser
 
   function parseModuleType():ModuleType
   {
-    var pos:Position = curToken.pos;
     switch (curToken.token)
     {
       case TKIdent('package'):
-        nextToken();
-        var pack:Array<String> = [];
-        while (!maybe(TKSemicolon))
-        {
-          switch (curToken.token)
-          {
-            case TKIdent(name):
-              pack.push(name);
-              if (!maybe(TKDot)) break;
-              nextToken();
-            default:
-              error('Unexpected ${curToken.token.toString()}');
-          }
-        }
-        ensure(TKSemicolon);
-        pos.max = curToken.pos.max;
-        nextToken();
-        return makeModuleType(MTPackage(pack), pos.min, pos.max);
+        return parsePackage();
+
+      case TKIdent('import'):
+        return parseImport();
+
+      case TKIdent('class'):
+        return parseClassType();
+
+      case TKIdent('enum'):
+        return parseEnumType();
+
+      case TKIdent('typedef'):
+        return parseTypedef();
 
       default:
-        return error('TODO');
+        return error('Unexpected ${curToken.token.toString()}');
     }
+  }
+
+  function parsePackage():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('package'));
+    nextToken();
+    var pack:Array<String> = [];
+    while (!maybe(TKSemicolon))
+    {
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          if (name != name.toLowerCase()) return error('Package needs to be lower case');
+          pack.push(name);
+          nextToken();
+          if (!maybe(TKDot)) break;
+          nextToken();
+        default:
+          error('Unexpected ${curToken.token.toString()}');
+      }
+    }
+    ensure(TKSemicolon);
+    pos.max = curToken.pos.max;
+    nextToken();
+    return makeModuleType(MTPackage(pack), pos.min, pos.max);
+  }
+
+  function parseImport():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('import'));
+    nextToken();
+    var path:Array<String> = [];
+    var star:Bool = false;
+    var name:Null<String> = null;
+    while (!maybe(TKSemicolon))
+    {
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          path.push(name);
+          nextToken();
+          if (!maybe(TKDot)) break;
+          nextToken();
+          if (maybe(TKOp('*')))
+          {
+            nextToken();
+            star = true;
+            break;
+          }
+        default:
+          error('Unexpected ${curToken.token.toString()}');
+      }
+    }
+    if (path.length == 0) return error('Import needs a type path');
+    if (maybe(TKIdent('as')) && !star)
+    {
+      nextToken();
+      name = switch (curToken.token)
+      {
+        case TKIdent(name):
+          name;
+        default:
+          error('Expected a name but got ${curToken.token.toString()}');
+      }
+      nextToken();
+    }
+    ensure(TKSemicolon);
+    pos.max = curToken.pos.max;
+    nextToken();
+    return makeModuleType(MTImport(path, star, name), pos.min, pos.max);
+  }
+
+  function parseClassType():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('class'));
+    nextToken();
+    ensure(TKBrOpen);
+    nextToken();
+    ensure(TKBrClosed);
+    nextToken();
+    return error('TODO');
+  }
+
+  function parseEnumType():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('enum'));
+    nextToken();
+    ensure(TKBrOpen);
+    nextToken();
+    ensure(TKBrClosed);
+    nextToken();
+    return error('TODO');
+  }
+
+  function parseTypedef():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('typedef'));
+    nextToken();
+    var name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected a name but got ${curToken.token.toString()}');
+    }
+    if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type name must start with an upper case letter');
+    nextToken();
+    var params:Array<ComplexType> = [];
+    if (maybe(TKOp('<')))
+    {
+      nextToken();
+      while (true)
+      {
+        var param:ComplexType = parseComplexType();
+        params.push(param);
+        if (!maybe(TKComma)) break;
+        nextToken();
+      }
+      ensure(TKOp('>'));
+      nextToken();
+    }
+    ensure(TKOp('='));
+    nextToken();
+    var type:ComplexType = parseComplexType();
+    if (maybe(TKSemicolon)) nextToken();
+    return makeModuleType(MTTypedef(name, params, type), pos.min, type.pos.max);
   }
 
   function parseFullExpr():Expr

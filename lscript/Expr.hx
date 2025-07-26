@@ -214,7 +214,7 @@ enum ModuleTypeDef
   MTImport(path:Array<String>, star:Bool, name:Null<String>);
   MTClass(type:ClassType);
   MTEnum(type:EnumType);
-  MTTypedef(path:TypePath);
+  MTTypedef(name:String, params:Array<ComplexType>, type:ComplexType);
 }
 
 typedef ModuleType =
