@@ -86,6 +86,36 @@ class Parser
       return makeExpr(EBlock(exprs), exprs[0].pos.min, exprs[exprs.length - 1].pos.max);
   }
 
+  function parseModuleType():ModuleType
+  {
+    var pos:Position = curToken.pos;
+    switch (curToken.token)
+    {
+      case TKIdent('package'):
+        nextToken();
+        var pack:Array<String> = [];
+        while (!maybe(TKSemicolon))
+        {
+          switch (curToken.token)
+          {
+            case TKIdent(name):
+              pack.push(name);
+              if (!maybe(TKDot)) break;
+              nextToken();
+            default:
+              error('Unexpected ${curToken.token.toString()}');
+          }
+        }
+        ensure(TKSemicolon);
+        pos.max = curToken.pos.max;
+        nextToken();
+        return makeModuleType(MTPackage(pack), pos.min, pos.max);
+
+      default:
+        return error('TODO');
+    }
+  }
+
   function parseFullExpr():Expr
   {
     var expr:Expr = parseExpr();
@@ -155,9 +185,9 @@ class Parser
       default:
     }
 
-    var expr:Expr = parseArrayMaybe(expr);
+    var expr:Expr = parsePostfixMaybe(expr);
 
-    var expr:Expr = parseUnopPostfixMaybe(expr);
+    var expr:Expr = parseFieldMaybe(expr);
 
     var expr:Expr = parseBinopMaybe(0, expr);
 
@@ -777,21 +807,6 @@ class Parser
     return makeExpr(EUnop(op, false, expr), pos.min, expr.pos.max);
   }
 
-  function parseUnopPostfixMaybe(expr:Expr):Expr
-  {
-    var pos:Position = expr.pos;
-    var op:String = switch (curToken.token)
-    {
-      case TKOp(op):
-        if (['--', '++'].contains(op)) op else return expr;
-      default:
-        return expr;
-    }
-    pos.max = curToken.pos.max;
-    nextToken();
-    return makeExpr(EUnop(op, true, expr), pos.min, pos.max);
-  }
-
   function parseLambdaBody():Expr
   {
     var expr:Expr = parseExpr();
@@ -1112,16 +1127,82 @@ class Parser
     return {name: name, params: params};
   }
 
-  function parseArrayMaybe(expr:Expr):Expr
+  function parseFieldMaybe(expr:Expr):Expr
   {
     var pos:Position = expr.pos;
-    if (!maybe(TKBkOpen)) return expr;
+    if (!maybe(TKDot)) return expr;
     nextToken();
-    var index:Expr = parseExpr();
-    ensure(TKBkClosed);
+    var fieldExpr:Expr = expr;
+    while (true)
+    {
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          fieldExpr = makeExpr(EField(fieldExpr, name), pos.min, curToken.pos.max);
+          var expr:Expr = parsePrimary();
+          switch (expr.expr)
+          {
+            case EIdent(_):
+            default:
+              error('Unexpected expression', expr.pos);
+          }
+          fieldExpr = parsePostfixMaybe(fieldExpr);
+        default:
+          error('Expected a field name but got ${curToken.token.toString()}');
+      }
+      if (!maybe(TKDot)) break;
+      nextToken();
+    }
+    return fieldExpr;
+  }
+
+  function parsePostfixMaybe(expr:Expr):Expr
+  {
+    var pos:Position = expr.pos;
+    var postfixExpr:Expr = expr;
+    while (true)
+    {
+      if (maybe(TKPOpen)) // Function call
+      {
+        nextToken();
+        var args:Array<Expr> = [];
+        while (!maybe(TKPClosed))
+        {
+          var arg:Expr = parseExpr();
+          args.push(arg);
+          if (!maybe(TKComma)) break;
+          nextToken();
+        }
+        ensure(TKPClosed);
+        pos.max = curToken.pos.max;
+        nextToken();
+        postfixExpr = makeExpr(ECall(postfixExpr, args), pos.min, pos.max);
+      }
+      else if (maybe(TKBkOpen)) // Array access
+      {
+        nextToken();
+        var index:Expr = parseExpr();
+        ensure(TKBkClosed);
+        pos.max = curToken.pos.max;
+        nextToken();
+        postfixExpr = makeExpr(EArray(postfixExpr, index), pos.min, pos.max);
+      }
+      else
+      {
+        break;
+      }
+    }
+
+    var op:String = switch (curToken.token) // Unary operator
+    {
+      case TKOp(op):
+        if (['--', '++'].contains(op)) op else return expr;
+      default:
+        return postfixExpr;
+    }
     pos.max = curToken.pos.max;
     nextToken();
-    return makeExpr(EArray(expr, index), pos.min, pos.max);
+    return makeExpr(EUnop(op, true, postfixExpr), pos.min, pos.max);
   }
 
   function parseBinopMaybe(exprPrecedence:Int, leftHandSide:Expr):Expr
@@ -1186,6 +1267,19 @@ class Parser
   {
     return {
       expr: expr,
+      pos:
+        {
+          min: min,
+          max: max,
+          origin: origin
+        }
+    };
+  }
+
+  function makeModuleType(type:ModuleTypeDef, min:Int, max:Int):ModuleType
+  {
+    return {
+      type: type,
       pos:
         {
           min: min,

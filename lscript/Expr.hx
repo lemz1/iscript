@@ -211,6 +211,7 @@ typedef EnumType =
 enum ModuleTypeDef
 {
   MTPackage(pack:Array<String>);
+  MTImport(path:Array<String>, star:Bool, name:Null<String>);
   MTClass(type:ClassType);
   MTEnum(type:EnumType);
   MTTypedef(path:TypePath);

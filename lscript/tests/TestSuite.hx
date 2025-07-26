@@ -12,7 +12,7 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass("switch (5) {case n if (n == 0): var a = 0; case 10 | 15: var b = 10 + 15; default: var c = 5;}");
+    assertPass("a[0](12, 5)(0, 2)[10].may.lol[1]().cool()[0];");
   }
 
   function assertPass(code:String):Void
