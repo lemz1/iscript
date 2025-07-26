@@ -12,7 +12,11 @@ class TestSuite extends Test
 {
   public function test():Void
   {
-    assertPass("package lol.my; import lol.my.Object as Hi; typedef Cool<T> = Fire<T>;");
+    assertPass("
+    class Hello extends my.god.Object<T> implements Hi implements Lol {
+      public var a(default, set):Float = 5;
+    }
+    ");
   }
 
   function assertPass(code:String):Void

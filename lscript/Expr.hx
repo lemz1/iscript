@@ -168,13 +168,13 @@ enum Access
 
 enum ClassFieldType
 {
-  CFVar(?type:ComplexType, ?expr:Expr);
-  CFProperty(get:String, set:String, ?type:ComplexType, ?expr:Expr);
+  CFVar(get:String, set:String, ?type:ComplexType, ?expr:Expr);
   CFFunction(args:Array<Argument>, expr:Expr, ?ret:ComplexType);
 }
 
 typedef ClassField =
 {
+  name:String,
   type:ClassFieldType,
   access:Array<Access>,
   meta:Metadata,
@@ -186,7 +186,8 @@ typedef ClassType =
   pack:Array<String>,
   name:String,
   params:Array<ComplexType>,
-  extend:Null<TypePath>,
+  superClass:Null<TypePath>,
+  interfaces:Array<TypePath>,
   members:Array<ClassField>,
   statics:Array<ClassField>,
   meta:Metadata,

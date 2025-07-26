@@ -53,6 +53,7 @@ class Parser
   var origin:String;
   var lexer:Lexer;
   var curToken:Token;
+  var curPack:Array<String>;
 
   public function new() {}
 
@@ -69,6 +70,8 @@ class Parser
     this.origin = origin;
 
     lexer = new Lexer(source, origin);
+    curPack = [];
+
     var exprs:Array<Expr> = [];
 
     nextToken();
@@ -88,6 +91,18 @@ class Parser
 
   function parseModuleType():ModuleType
   {
+    var meta:Metadata = [];
+    while (true)
+    {
+      switch (curToken.token)
+      {
+        case TKMeta(_):
+          meta.push(parseMetadata());
+        default:
+          break;
+      }
+    }
+
     switch (curToken.token)
     {
       case TKIdent('package'):
@@ -97,7 +112,7 @@ class Parser
         return parseImport();
 
       case TKIdent('class'):
-        return parseClassType();
+        return parseClassType(meta);
 
       case TKIdent('enum'):
         return parseEnumType();
@@ -133,6 +148,7 @@ class Parser
     ensure(TKSemicolon);
     pos.max = curToken.pos.max;
     nextToken();
+    curPack = pack;
     return makeModuleType(MTPackage(pack), pos.min, pos.max);
   }
 
@@ -182,16 +198,196 @@ class Parser
     return makeModuleType(MTImport(path, star, name), pos.min, pos.max);
   }
 
-  function parseClassType():ModuleType
+  function parseClassType(meta:Metadata):ModuleType
   {
     var pos:Position = curToken.pos;
     ensure(TKIdent('class'));
     nextToken();
+    var name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected an identifier but got ${curToken.token.toString()}');
+    }
+    if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type name must start with an upper case letter');
+    nextToken();
+    var params:Array<ComplexType> = parseTypeParams().r;
+    var superClass:Null<TypePath> = null;
+    if (maybe(TKIdent('extends')))
+    {
+      nextToken();
+      superClass = parseTypePath();
+    }
+    var interfaces:Array<TypePath> = [];
+    while (maybe(TKIdent('implements')))
+    {
+      nextToken();
+      interfaces.push(parseTypePath());
+    }
     ensure(TKBrOpen);
     nextToken();
+    var members:Array<ClassField> = [];
+    var statics:Array<ClassField> = [];
+    while (true)
+    {
+      var meta:Metadata = [];
+      while (true)
+      {
+        switch (curToken.token)
+        {
+          case TKMeta(_):
+            meta.push(parseMetadata());
+          default:
+            break;
+        }
+      }
+      var access:Array<Access> = parseAccess();
+
+      switch (curToken.token)
+      {
+        case TKIdent('var'):
+          var field:ClassField = parseClassVar(access, meta);
+          if (field.access.contains(AStatic)) statics.push(field);
+          else
+            members.push(field);
+
+        case TKIdent('function'):
+
+        case TKBrClosed:
+          break;
+
+        default:
+          error('Unexpected ${curToken.token.toString()}');
+      }
+    }
     ensure(TKBrClosed);
     nextToken();
-    return error('TODO');
+    return {
+      type: MTClass(
+        {
+          pack: curPack,
+          name: name,
+          params: params,
+          superClass: superClass,
+          interfaces: interfaces,
+          members: members,
+          statics: statics,
+          meta: meta
+        }),
+      pos: pos
+    };
+  }
+
+  function parseAccess():Array<Access>
+  {
+    var access:Array<Access> = [];
+    while (true)
+    {
+      switch (curToken.token)
+      {
+        case TKIdent('private'):
+          if (access.contains(APrivate)) error('Duplicate access modifier private');
+          if (access.contains(APublic)) error('access modifier private conflics with access modifier public');
+          access.push(APrivate);
+
+        case TKIdent('public'):
+          if (access.contains(APublic)) error('Duplicate access modifier public');
+          if (access.contains(APrivate)) error('access modifier public conflics with access modifier private');
+          access.push(APublic);
+
+        case TKIdent('static'):
+          if (access.contains(AStatic)) error('Duplicate access modifier static');
+          access.push(AStatic);
+
+        case TKIdent('extern'):
+          if (access.contains(AExtern)) error('Duplicate access modifier extern');
+          access.push(AExtern);
+
+        case TKIdent('inline'):
+          if (access.contains(AInline)) error('Duplicate access modifier inline');
+          access.push(AInline);
+
+        case TKIdent('macro'):
+          if (access.contains(AMacro)) error('Duplicate access modifier macro');
+          access.push(AMacro);
+
+        case TKIdent('dynamic'):
+          if (access.contains(ADynamic)) error('Duplicate access modifier dynamic');
+          access.push(ADynamic);
+
+        case TKIdent('override'):
+          if (access.contains(AOverride)) error('Duplicate access modifier override');
+          access.push(AOverride);
+
+        case TKIdent('final'):
+          if (access.contains(AFinal)) error('Duplicate access modifier final');
+          access.push(AFinal);
+
+        default:
+          return access;
+      }
+      nextToken();
+    }
+  }
+
+  function parseClassVar(access:Array<Access>, meta:Metadata):ClassField
+  {
+    var pos:Position = curToken.pos;
+    ensure(TKIdent('var'));
+    nextToken();
+    var name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected an identifier but got ${curToken.token.toString()}');
+    }
+    nextToken();
+    var getter:String = 'default';
+    var setter:String = 'default';
+    if (maybe(TKPOpen))
+    {
+      nextToken();
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          getter = name;
+        default:
+          error('Expected an identifier but got ${curToken.token.toString()}');
+      }
+      nextToken();
+      ensure(TKComma);
+      nextToken();
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          setter = name;
+        default:
+          error('Expected an identifier but got ${curToken.token.toString()}');
+      }
+      nextToken();
+      ensure(TKPClosed);
+      nextToken();
+    }
+    var type:Null<ComplexType> = null;
+    if (maybe(TKColon))
+    {
+      nextToken();
+      type = parseComplexType();
+    }
+    var expr:Null<Expr> = null;
+    if (maybe(TKOp('=')))
+    {
+      nextToken();
+      expr = parseExpr();
+    }
+    if (expr == null || !isBlock(expr))
+    {
+      ensure(TKSemicolon);
+      nextToken();
+    }
+    return makeClassField(name, CFVar(getter, setter, type, expr), access, meta, pos.min, pos.max);
   }
 
   function parseEnumType():ModuleType
@@ -220,25 +416,17 @@ class Parser
     }
     if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type name must start with an upper case letter');
     nextToken();
-    var params:Array<ComplexType> = [];
-    if (maybe(TKOp('<')))
-    {
-      nextToken();
-      while (true)
-      {
-        var param:ComplexType = parseComplexType();
-        params.push(param);
-        if (!maybe(TKComma)) break;
-        nextToken();
-      }
-      ensure(TKOp('>'));
-      nextToken();
-    }
+    var params:Array<ComplexType> = parseTypeParams().r;
     ensure(TKOp('='));
     nextToken();
     var type:ComplexType = parseComplexType();
-    if (maybe(TKSemicolon)) nextToken();
-    return makeModuleType(MTTypedef(name, params, type), pos.min, type.pos.max);
+    pos.max = type.pos.max;
+    if (maybe(TKSemicolon))
+    {
+      pos.max = curToken.pos.max;
+      nextToken();
+    }
+    return makeModuleType(MTTypedef(name, params, type), pos.min, pos.max);
   }
 
   function parseFullExpr():Expr
@@ -1067,26 +1255,14 @@ class Parser
         }
         var typeName:String = typePack.pop();
 
-        var typeParams:Array<ComplexType> = [];
-        if (maybe(TKOp('<')))
-        {
-          nextToken();
-          while (true)
-          {
-            typeParams.push(parseComplexType());
-            if (!maybe(TKComma)) break;
-            nextToken();
-          }
-          ensure(TKOp('>'));
-          pos.max = curToken.pos.max;
-          nextToken();
-        }
+        var typeParams = parseTypeParams();
+        if (typeParams.r.length > 0) pos.max = typeParams.pos.max;
 
         type = makeComplexType(TPath(
           {
             pack: typePack,
             name: typeName,
-            params: typeParams
+            params: typeParams.r
           }), pos.min, pos.max);
 
         if (typeVarName != null) type = makeComplexType(TNamed(typeVarName, type), type.pos.min, type.pos.max);
@@ -1357,6 +1533,48 @@ class Parser
     }
   }
 
+  function parseTypePath():TypePath
+  {
+    var pack:Array<String> = [];
+    while (true)
+    {
+      switch (curToken.token)
+      {
+        case TKIdent(name):
+          pack.push(name);
+          nextToken();
+          if (!maybe(TKDot)) break;
+          nextToken();
+        default:
+          error('Expected a type path but got ${curToken.token.toString()}');
+      }
+    }
+    var name:String = pack.pop();
+    var params:Array<ComplexType> = parseTypeParams().r;
+    return {pack: pack, name: name, params: params};
+  }
+
+  function parseTypeParams():{r:Array<ComplexType>, pos:Position}
+  {
+    var pos:Position = curToken.pos;
+    var params:Array<ComplexType> = [];
+    if (maybe(TKOp('<')))
+    {
+      nextToken();
+      while (true)
+      {
+        var param:ComplexType = parseComplexType();
+        params.push(param);
+        if (!maybe(TKComma)) break;
+        nextToken();
+      }
+      ensure(TKOp('>'));
+      pos.max = curToken.pos.max;
+      nextToken();
+    }
+    return {r: params, pos: pos};
+  }
+
   function getPrecedence():Int
   {
     switch (curToken.token)
@@ -1414,6 +1632,22 @@ class Parser
     };
   }
 
+  function makeClassField(name:String, type:ClassFieldType, access:Array<Access>, meta:Metadata, min:Int, max:Int):ClassField
+  {
+    return {
+      name: name,
+      type: type,
+      access: access,
+      meta: meta,
+      pos:
+        {
+          min: min,
+          max: max,
+          origin: origin
+        }
+    };
+  }
+
   function makeComplexType(type:ComplexTypeDef, min:Int, max:Int):ComplexType
   {
     return {
@@ -1449,16 +1683,17 @@ class ParserError extends haxe.Exception
 
     for (i in 0...source.length)
     {
+      if (i < pos.min) squigglyOffset++;
       if (source.charAt(i) == '\n')
       {
         if (i < pos.min)
         {
           minLine++;
+          squigglyOffset = 0;
           lineStart = i + 1;
         }
         if (i < pos.max) maxLine++;
       }
-      if (i < pos.min) squigglyOffset++;
     }
 
     if (minLine != maxLine) return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';

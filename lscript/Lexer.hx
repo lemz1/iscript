@@ -492,16 +492,17 @@ class LexerError extends haxe.Exception
 
     for (i in 0...source.length)
     {
+      if (i < pos.min) squigglyOffset++;
       if (source.charAt(i) == '\n')
       {
         if (i < pos.min)
         {
           minLine++;
+          squigglyOffset = 0;
           lineStart = i + 1;
         }
         if (i < pos.max) maxLine++;
       }
-      if (i < pos.min) squigglyOffset++;
     }
 
     if (minLine != maxLine) return '${pos.origin}:${minLine}: lines ${minLine}-${maxLine} : ${message}';
