@@ -78,7 +78,7 @@ class Parser
     while (curToken.token != TKEof)
     {
       var type:ModuleType = parseModuleType();
-      trace(type.type);
+      trace(ModuleTypeTools.toString(type.type));
       // var expr:Expr = parseFullExpr();
       // exprs.push(expr);
     }
@@ -115,7 +115,7 @@ class Parser
         return parseClassType(meta);
 
       case TKIdent('enum'):
-        return parseEnumType();
+        return parseEnumType(meta);
 
       case TKIdent('typedef'):
         return parseTypedef();
@@ -247,13 +247,22 @@ class Parser
       switch (curToken.token)
       {
         case TKIdent('var'):
-          var field:ClassField = parseClassVar(access, meta);
+          var field:ClassField = parseClassVar(false, access, meta);
+          if (field.access.contains(AStatic)) statics.push(field);
+          else
+            members.push(field);
+
+        case TKIdent('final'):
+          var field:ClassField = parseClassVar(true, access, meta);
           if (field.access.contains(AStatic)) statics.push(field);
           else
             members.push(field);
 
         case TKIdent('function'):
-
+          var field:ClassField = parseClassFunction(access, meta);
+          if (field.access.contains(AStatic)) statics.push(field);
+          else
+            members.push(field);
         case TKBrClosed:
           break;
 
@@ -262,6 +271,7 @@ class Parser
       }
     }
     ensure(TKBrClosed);
+    pos.max = curToken.pos.max;
     nextToken();
     return {
       type: MTClass(
@@ -331,11 +341,12 @@ class Parser
     }
   }
 
-  function parseClassVar(access:Array<Access>, meta:Metadata):ClassField
+  function parseClassVar(isFinal:Bool, access:Array<Access>, meta:Metadata):ClassField
   {
     var pos:Position = curToken.pos;
-    ensure(TKIdent('var'));
+    ensure(TKIdent(isFinal ? 'final' : 'var'));
     nextToken();
+
     var name:String = switch (curToken.token)
     {
       case TKIdent(name):
@@ -343,7 +354,9 @@ class Parser
       default:
         error('Expected an identifier but got ${curToken.token.toString()}');
     }
+    pos.max = curToken.pos.max;
     nextToken();
+
     var getter:String = 'default';
     var setter:String = 'default';
     if (maybe(TKPOpen))
@@ -368,38 +381,208 @@ class Parser
       }
       nextToken();
       ensure(TKPClosed);
+      pos.max = curToken.pos.max;
       nextToken();
     }
+
     var type:Null<ComplexType> = null;
     if (maybe(TKColon))
     {
       nextToken();
       type = parseComplexType();
+      pos.max = type.pos.max;
     }
+
     var expr:Null<Expr> = null;
     if (maybe(TKOp('=')))
     {
       nextToken();
       expr = parseExpr();
+      pos.max = expr.pos.max;
     }
+
     if (expr == null || !isBlock(expr))
     {
       ensure(TKSemicolon);
+      pos.max = curToken.pos.max;
       nextToken();
     }
+
     return makeClassField(name, CFVar(getter, setter, type, expr), access, meta, pos.min, pos.max);
   }
 
-  function parseEnumType():ModuleType
+  function parseClassFunction(access:Array<Access>, meta:Metadata):ClassField
+  {
+    var pos = curToken.pos;
+    ensure(TKIdent('function'));
+    nextToken();
+
+    var name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected an indentifier but got ${curToken.token.toString()}');
+    }
+    nextToken();
+
+    var params:Array<ComplexType> = parseTypeParams().r;
+
+    var args:Array<Argument> = [];
+    ensure(TKPOpen);
+    nextToken();
+    while (!maybe(TKPClosed))
+    {
+      var argOpt:Bool = false;
+      if (maybe(TKQuestion))
+      {
+        nextToken();
+        argOpt = true;
+      }
+
+      var argName:String = switch (curToken.token)
+      {
+        case TKIdent(name):
+          name;
+        default:
+          error('Expected an identifier but got ${curToken.token.toString()}');
+      }
+      nextToken();
+
+      var argType:Null<ComplexType> = null;
+      if (maybe(TKColon))
+      {
+        nextToken();
+        argType = parseComplexType();
+      }
+
+      var argExpr:Null<Expr> = null;
+      if (maybe(TKOp('=')))
+      {
+        nextToken();
+        argExpr = parseExpr();
+      }
+
+      args.push(
+        {
+          name: argName,
+          opt: argOpt,
+          type: argType,
+          expr: argExpr
+        });
+
+      if (!maybe(TKComma)) break;
+      nextToken();
+    }
+    ensure(TKPClosed);
+    nextToken();
+
+    var ret:Null<ComplexType> = null;
+    if (maybe(TKColon))
+    {
+      nextToken();
+      ret = parseComplexType();
+    }
+
+    var expr:Expr = parseFullExpr();
+    pos.max = expr.pos.max;
+
+    return makeClassField(name, CFFunction(args, expr, params, ret), access, meta, pos.min, pos.max);
+  }
+
+  function parseEnumType(meta:Metadata):ModuleType
   {
     var pos:Position = curToken.pos;
     ensure(TKIdent('enum'));
     nextToken();
+
+    var name:String = switch (curToken.token)
+    {
+      case TKIdent(name):
+        name;
+      default:
+        error('Expected an identifier but got ${curToken.token.toString()}');
+    }
+    if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type must start with an upper case letter');
+    nextToken();
+
+    var params:Array<ComplexType> = parseTypeParams().r;
+
+    var fields:Array<EnumField> = [];
     ensure(TKBrOpen);
     nextToken();
+    while (!maybe(TKBrClosed))
+    {
+      var enumName:String = switch (curToken.token)
+      {
+        case TKIdent(name):
+          name;
+        default:
+          error('Expected an identifier but got ${curToken.token.toString()}');
+      }
+      nextToken();
+
+      var enumArgs:Array<EnumArgument> = [];
+      if (maybe(TKPOpen))
+      {
+        nextToken();
+        while (!maybe(TKPClosed))
+        {
+          var argOpt:Bool = false;
+          if (maybe(TKQuestion))
+          {
+            nextToken();
+            argOpt = true;
+          }
+
+          var argName:String = switch (curToken.token)
+          {
+            case TKIdent(name):
+              name;
+            default:
+              error('Expected an identifier but got ${curToken.token.toString()}');
+          }
+          nextToken();
+
+          ensure(TKColon);
+          nextToken();
+
+          var argType:ComplexType = parseComplexType();
+
+          enumArgs.push(
+            {
+              name: argName,
+              type: argType,
+              opt: argOpt
+            });
+
+          if (!maybe(TKComma)) break;
+          nextToken();
+        }
+        ensure(TKPClosed);
+        nextToken();
+      }
+
+      ensure(TKSemicolon);
+      nextToken();
+
+      fields.push(
+        {
+          name: enumName,
+          args: enumArgs
+        });
+    }
     ensure(TKBrClosed);
     nextToken();
-    return error('TODO');
+
+    return makeModuleType(MTEnum(
+      {
+        pack: curPack,
+        name: name,
+        params: params,
+        fields: fields,
+        meta: meta
+      }), pos.min, pos.max);
   }
 
   function parseTypedef():ModuleType

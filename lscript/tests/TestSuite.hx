@@ -15,6 +15,16 @@ class TestSuite extends Test
     assertPass("
     class Hello extends my.god.Object<T> implements Hi implements Lol {
       public var a(default, set):Float = 5;
+
+      function print(hello, world) trace(hello, world);
+    }
+
+    enum Lol {
+      E1;
+      E2();
+      E3(a:Float);
+      E4(a:Float, b:String);
+      E5(?a:Float, b:String, ?c:Int<A>);
     }
     ");
   }
