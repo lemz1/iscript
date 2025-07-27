@@ -223,7 +223,7 @@ class Lexer
           || curChar == '_'.code)
           nextChar();
 
-        return make(TKMeta(source.substring(startPos, pos)), startPos);
+        return make(TKMeta(source.substring(startPos + 1, pos)), startPos);
 
       // Numeric literals
       case c if ((c >= '0'.code && c <= '9'.code) || (c == '.'.code)):

@@ -16,7 +16,7 @@ class TestSuite extends Test
     class Hello extends my.god.Object<T> implements Hi implements Lol {
       public var a(default, set):Float = 5;
 
-      function print<Lol:Int & Float, MyGod:Lol>(hello, world) trace(hello, world);
+      function print<Lol:Int & Float, MyGod:Lol>(hello, world) @:privateAccess trace(hello, world);
     }
 
     enum Lol {

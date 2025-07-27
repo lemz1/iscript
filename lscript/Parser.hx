@@ -721,6 +721,9 @@ class Parser
       case TKOp(_):
         return parseUnopPrefix();
 
+      case TKMeta(_):
+        return parseMetaExpr();
+
       default:
         return error('Unexpected ${curToken.token.toString()}');
     }
@@ -1301,6 +1304,35 @@ class Parser
     nextToken();
     var expr:Expr = parseExpr();
     return makeExpr(EUnop(op, false, expr), pos.min, expr.pos.max);
+  }
+
+  function parseMetaExpr():Expr
+  {
+    var pos:Position = curToken.pos;
+    var name:String = switch (curToken.token)
+    {
+      case TKMeta(name):
+        name;
+      default:
+        error('Expected metadata but got ${curToken.token.toString()}');
+    }
+    nextToken();
+    var args:Array<Expr> = [];
+    if (maybe(TKPOpen))
+    {
+      nextToken();
+      while (!maybe(TKPClosed))
+      {
+        var argExpr:Expr = parseExpr();
+        args.push(argExpr);
+        if (!maybe(TKComma)) break;
+        nextToken();
+      }
+      ensure(TKPClosed);
+      nextToken();
+    }
+    var expr:Expr = parseExpr();
+    return makeExpr(EMeta(name, args, expr), pos.min, expr.pos.max);
   }
 
   function parseLambdaBody():Expr

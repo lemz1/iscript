@@ -111,7 +111,7 @@ class ExprTools
         return '${expr1.expr.toString()} : ${type.type.toString()}';
 
       case EMeta(name, args, expr1):
-        return '@${name}${args.length > 0 ? '(${[for (arg in args) arg.expr.toString()].join(', ')})' : ''}\n${expr1.expr.toString()}';
+        return '@${name}${args.length > 0 ? '(${[for (arg in args) arg.expr.toString()].join(', ')})' : ''} ${expr1.expr.toString()}';
     }
   }
 
