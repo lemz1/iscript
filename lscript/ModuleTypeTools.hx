@@ -37,7 +37,7 @@ class ModuleTypeTools
     {
       case CFVar(get, set, type, expr):
         return
-          '${field.access.length > 0 ? '${[for (a in field.access) accessToString(a)].join(' ')} ' : ''}${!field.access.contains(AFinal) ? 'var ' : ''}${field.name}(${get}, ${set})${type != null ? ':${type.type.toString()}' : ''}${expr != null ? ' = ${expr.expr.toString()}' : ''}';
+          '${field.access.length > 0 ? '${[for (a in field.access) accessToString(a)].join(' ')} ' : ''}${!field.access.contains(AFinal) ? 'var ' : ''}${field.name}${(get != 'default' || set != 'default') ? '(${get}, ${set})' : ''}${type != null ? ':${type.type.toString()}' : ''}${expr != null ? ' = ${expr.expr.toString()}' : ''}';
 
       case CFFunction(args, expr, params, ret):
         return

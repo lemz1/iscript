@@ -13,18 +13,28 @@ class TestSuite extends Test
   public function test():Void
   {
     assertPass("
-    class Hello extends my.god.Object<T> implements Hi implements Lol {
-      public var a(default, set):Float = 5;
+    class Class 
+    {
+      public static final PI:Float = 3.1415926;
 
-      function print<Lol:Int & Float, MyGod:Lol>(hello, world) @:privateAccess trace(hello, world);
+      public static function max<T:Arithmetic>(a:T, b:T):T 
+      {
+        return a > b ? a : b;  
+      }
+
+      public static function min<T:Arithmetic>(a:T, b:T):T 
+      {
+        return a < b ? a : b;  
+      }
     }
 
-    enum Lol {
-      E1;
-      E2();
-      E3(a:Float);
-      E4(a:Float, b:String);
-      E5(?a:Float, b:String, ?c:Int<A>);
+    enum Enum 
+    {
+      F1;
+      F2();
+      F3(a:Float);
+      F4(?a:Float);
+      F5(?a:Float, b:Int);
     }
     ");
   }
@@ -34,8 +44,9 @@ class TestSuite extends Test
     try
     {
       var parser:Parser = new Parser();
-      var expr:Expr = parser.parse(code);
-      trace(expr.expr.toString());
+      var types:Array<ModuleType> = parser.parse(code);
+      var output:String = [for (t in types) t.type.toString()].join('\n\n');
+      trace(output);
       Assert.pass();
     }
     catch (e:LexerError)

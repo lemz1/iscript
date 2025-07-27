@@ -58,13 +58,13 @@ class Parser
   public function new() {}
 
   /**
-   * Parse the given source code and return an expression.
+   * Parse the given source code and return the parsed module types.
    * @param source The source code to parse.
    * @throws ParserError If an error occurs during parsing.
    * @param origin The origin for error reporting, defaults to 'LScript'.
-   * @return Expr
+   * @return The module types
    */
-  public function parse(source:String, origin:String = 'LScript'):Expr
+  public function parse(source:String, origin:String = 'LScript'):Array<ModuleType>
   {
     this.source = source;
     this.origin = origin;
@@ -72,21 +72,16 @@ class Parser
     lexer = new Lexer(source, origin);
     curPack = [];
 
-    var exprs:Array<Expr> = [];
+    var types:Array<ModuleType> = [];
 
     nextToken();
     while (curToken.token != TKEof)
     {
       var type:ModuleType = parseModuleType();
-      trace(ModuleTypeTools.toString(type.type));
-      // var expr:Expr = parseFullExpr();
-      // exprs.push(expr);
+      types.push(type);
     }
 
-    if (exprs.length == 1 && isBlock(exprs[0])) return exprs[0];
-    else if (exprs.length == 0) return makeExpr(EBlock(exprs), 0, 0);
-    else
-      return makeExpr(EBlock(exprs), exprs[0].pos.min, exprs[exprs.length - 1].pos.max);
+    return types;
   }
 
   function parseModuleType():ModuleType
@@ -252,22 +247,27 @@ class Parser
           else
             members.push(field);
 
-        case TKIdent('final'):
-          var field:ClassField = parseClassVar(true, access, meta);
-          if (field.access.contains(AStatic)) statics.push(field);
-          else
-            members.push(field);
-
         case TKIdent('function'):
           var field:ClassField = parseClassFunction(access, meta);
           if (field.access.contains(AStatic)) statics.push(field);
           else
             members.push(field);
+
         case TKBrClosed:
           break;
 
         default:
-          error('Unexpected ${curToken.token.toString()}');
+          if (access.contains(AFinal))
+          {
+            var field:ClassField = parseClassVar(true, access, meta);
+            if (field.access.contains(AStatic)) statics.push(field);
+            else
+              members.push(field);
+          }
+          else
+          {
+            error('Unexpected ${curToken.token.toString()}');
+          }
       }
     }
     ensure(TKBrClosed);
@@ -344,8 +344,11 @@ class Parser
   function parseClassVar(isFinal:Bool, access:Array<Access>, meta:Metadata):ClassField
   {
     var pos:Position = curToken.pos;
-    ensure(TKIdent(isFinal ? 'final' : 'var'));
-    nextToken();
+    if (!isFinal)
+    {
+      ensure(TKIdent('var'));
+      nextToken();
+    }
 
     var name:String = switch (curToken.token)
     {
@@ -650,8 +653,8 @@ class Parser
       case ESwitch(_, _, _):
         return true;
 
-      case ETry(_, _, _):
-        return true;
+      case ETry(_, catches):
+        return isBlock(catches[catches.length - 1].expr);
 
       case EThrow(expr1):
         return isBlock(expr1);
@@ -686,6 +689,8 @@ class Parser
     var expr:Expr = parseFieldMaybe(expr);
 
     var expr:Expr = parseBinopMaybe(0, expr);
+
+    var expr:Expr = parseTernaryMaybe(expr);
 
     return expr;
   }
@@ -858,6 +863,14 @@ class Parser
         nextToken();
         return makeExpr(EConst(CNull), pos.min, pos.max);
 
+      case 'break':
+        nextToken();
+        return makeExpr(EBreak, pos.min, pos.max);
+
+      case 'continue':
+        nextToken();
+        return makeExpr(EContinue, pos.min, pos.max);
+
       case 'for':
         nextToken();
         ensure(TKPOpen);
@@ -886,6 +899,7 @@ class Parser
         ensure(TKPClosed);
         nextToken();
         var expr1:Expr = parseExpr();
+        if (maybe(TKSemicolon)) nextToken();
         var expr2:Null<Expr> = null;
         if (maybe(TKIdent('else')))
         {
@@ -999,20 +1013,71 @@ class Parser
 
       case 'var':
         nextToken();
-        var maxPos:Int = pos.max;
         var vars:Array<Var> = [];
         while (true)
         {
           var v = parseVar();
 
           vars.push(v.v);
-          maxPos = v.pos.max;
+          pos.max = v.pos.max;
 
           if (!maybe(TKComma)) break;
           nextToken();
         }
 
-        return makeExpr(EVars(vars), pos.min, maxPos);
+        return makeExpr(EVars(vars), pos.min, pos.max);
+
+      case 'return':
+        nextToken();
+        var expr:Null<Expr> = null;
+        if (!maybe(TKSemicolon))
+        {
+          expr = parseExpr();
+        }
+        return makeExpr(EReturn(expr), pos.min, expr != null ? expr.pos.max : pos.max);
+
+      case 'throw':
+        nextToken();
+        var expr:Expr = parseExpr();
+        return makeExpr(EThrow(expr), pos.min, expr.pos.max);
+
+      case 'try':
+        nextToken();
+        var expr:Expr = parseExpr();
+        var catches:Array<Catch> = [];
+        while (true)
+        {
+          ensure(TKIdent('catch'));
+          nextToken();
+          ensure(TKPOpen);
+          nextToken();
+          var name:String = switch (curToken.token)
+          {
+            case TKIdent(name):
+              name;
+            default:
+              error('Expected an identifier but got ${curToken.token.toString()}');
+          }
+          nextToken();
+          var type:Null<ComplexType> = null;
+          if (maybe(TKColon))
+          {
+            nextToken();
+            type = parseComplexType();
+          }
+          ensure(TKPClosed);
+          nextToken();
+          var catchExpr:Expr = parseExpr();
+          catches.push(
+            {
+              name: name,
+              expr: catchExpr,
+              type: type
+            });
+
+          if (!maybe(TKIdent('catch'))) break;
+        }
+        return makeExpr(ETry(expr, catches), pos.min, catches[catches.length - 1].expr.pos.max);
 
       default:
         nextToken();
@@ -1333,6 +1398,21 @@ class Parser
     }
     var expr:Expr = parseExpr();
     return makeExpr(EMeta(name, args, expr), pos.min, expr.pos.max);
+  }
+
+  function parseTernaryMaybe(expr:Expr):Expr
+  {
+    if (!maybe(TKQuestion)) return expr;
+    nextToken();
+
+    var eif:Expr = parseExpr();
+
+    ensure(TKColon);
+    nextToken();
+
+    var eelse:Expr = parseExpr();
+
+    return makeExpr(ETernary(expr, eif, eelse), expr.pos.min, eelse.pos.max);
   }
 
   function parseLambdaBody():Expr
