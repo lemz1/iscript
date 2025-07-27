@@ -1726,7 +1726,8 @@ class Parser
   function parseFieldMaybe(expr:Expr):Expr
   {
     var pos:Position = expr.pos;
-    if (!maybe(TKDot)) return expr;
+    if (!maybe(TKDot) && !maybe(TKQuestionDot)) return expr;
+    var isSafe:Bool = maybe(TKQuestionDot);
     nextToken();
     var fieldExpr:Expr = expr;
     while (true)
@@ -1734,19 +1735,14 @@ class Parser
       switch (curToken.token)
       {
         case TKIdent(name):
+          var _:Expr = parseIdent();
           fieldExpr = makeExpr(EField(fieldExpr, name), pos.min, curToken.pos.max);
-          var expr:Expr = parsePrimary();
-          switch (expr.expr)
-          {
-            case EIdent(_):
-            default:
-              error('Unexpected expression', expr.pos);
-          }
           fieldExpr = parsePostfixMaybe(fieldExpr);
         default:
           error('Expected a field name but got ${curToken.token.toString()}');
       }
-      if (!maybe(TKDot)) break;
+      if (!maybe(TKDot) && !maybe(TKQuestionDot)) break;
+      isSafe = maybe(TKQuestionDot);
       nextToken();
     }
     return fieldExpr;
