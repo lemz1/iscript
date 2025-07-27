@@ -1446,7 +1446,7 @@ class Parser
                 var pushExpr:Expr =
                   {
                     var identExpr:Expr = makeExpr(EIdent('__listCompArray__'), expr.pos.min, expr.pos.max);
-                    var fieldExpr:Expr = makeExpr(EField(identExpr, 'push'), expr.pos.min, expr.pos.max);
+                    var fieldExpr:Expr = makeExpr(EField(identExpr, 'push', false), expr.pos.min, expr.pos.max);
                     makeExpr(ECall(fieldExpr, [expr1]), expr.pos.min, expr.pos.max);
                   }
                 makeExpr(EFor(name, it, pushExpr), expr.pos.min, expr.pos.max);
@@ -1736,7 +1736,7 @@ class Parser
       {
         case TKIdent(name):
           var _:Expr = parseIdent();
-          fieldExpr = makeExpr(EField(fieldExpr, name), pos.min, curToken.pos.max);
+          fieldExpr = makeExpr(EField(fieldExpr, name, isSafe), pos.min, curToken.pos.max);
           fieldExpr = parsePostfixMaybe(fieldExpr);
         default:
           error('Expected a field name but got ${curToken.token.toString()}');

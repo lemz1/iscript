@@ -35,8 +35,8 @@ class ExprTools
       case EIdent(name):
         return name;
 
-      case EField(expr1, field):
-        return '${expr1.expr.toString()}.${field}';
+      case EField(expr1, field, isSafe):
+        return '${expr1.expr.toString()}${isSafe ? '?.' : '.'}${field}';
 
       case EVars(vars):
         return

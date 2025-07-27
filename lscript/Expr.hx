@@ -127,7 +127,7 @@ enum ExprDef
 {
   EConst(constant:Constant);
   EIdent(name:String);
-  EField(expr:Expr, field:String);
+  EField(expr:Expr, field:String, isSafe:Bool);
   EVars(vars:Array<Var>);
   EBinop(op:String, expr1:Expr, expr2:Expr);
   EUnop(op:String, postfix:Bool, expr:Expr);
