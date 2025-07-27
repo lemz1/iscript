@@ -212,7 +212,7 @@ class Parser
     }
     if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type name must start with an upper case letter');
     nextToken();
-    var params:Array<ComplexType> = parseTypeParams().r;
+    var params:Array<TypeParam> = parseDeclaredParams();
     var superClass:Null<TypePath> = null;
     if (maybe(TKIdent('extends')))
     {
@@ -426,7 +426,7 @@ class Parser
     }
     nextToken();
 
-    var params:Array<ComplexType> = parseTypeParams().r;
+    var params:Array<TypeParam> = parseDeclaredParams();
 
     var args:Array<Argument> = [];
     ensure(TKPOpen);
@@ -506,7 +506,7 @@ class Parser
     if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type must start with an upper case letter');
     nextToken();
 
-    var params:Array<ComplexType> = parseTypeParams().r;
+    var params:Array<ComplexType> = parseDefinedParams().r;
 
     var fields:Array<EnumField> = [];
     ensure(TKBrOpen);
@@ -599,7 +599,7 @@ class Parser
     }
     if (name.charAt(0) != name.charAt(0).toUpperCase()) error('Type name must start with an upper case letter');
     nextToken();
-    var params:Array<ComplexType> = parseTypeParams().r;
+    var params:Array<ComplexType> = parseDefinedParams().r;
     ensure(TKOp('='));
     nextToken();
     var type:ComplexType = parseComplexType();
@@ -1438,7 +1438,7 @@ class Parser
         }
         var typeName:String = typePack.pop();
 
-        var typeParams = parseTypeParams();
+        var typeParams = parseDefinedParams();
         if (typeParams.r.length > 0) pos.max = typeParams.pos.max;
 
         type = makeComplexType(TPath(
@@ -1733,11 +1733,50 @@ class Parser
       }
     }
     var name:String = pack.pop();
-    var params:Array<ComplexType> = parseTypeParams().r;
+    var params:Array<ComplexType> = parseDefinedParams().r;
     return {pack: pack, name: name, params: params};
   }
 
-  function parseTypeParams():{r:Array<ComplexType>, pos:Position}
+  function parseDeclaredParams():Array<TypeParam>
+  {
+    var params:Array<TypeParam> = [];
+    if (maybe(TKOp('<')))
+    {
+      nextToken();
+      while (true)
+      {
+        var name:String = switch (curToken.token)
+        {
+          case TKIdent(name):
+            name;
+          default:
+            error('Expected an identifier but got ${curToken.token.toString()}');
+        }
+        nextToken();
+
+        var constraints:Array<ComplexType> = [];
+        if (maybe(TKColon))
+        {
+          nextToken();
+          while (true)
+          {
+            var constraint:ComplexType = parseComplexType();
+            constraints.push(constraint);
+            if (!maybe(TKOp('&'))) break;
+            nextToken();
+          }
+        }
+        params.push({name: name, constraints: constraints});
+        if (!maybe(TKComma)) break;
+        nextToken();
+      }
+      ensure(TKOp('>'));
+      nextToken();
+    }
+    return params;
+  }
+
+  function parseDefinedParams():{r:Array<ComplexType>, pos:Position}
   {
     var pos:Position = curToken.pos;
     var params:Array<ComplexType> = [];

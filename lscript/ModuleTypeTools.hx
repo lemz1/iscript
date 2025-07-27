@@ -20,7 +20,7 @@ class ModuleTypeTools
 
       case MTClass(type1):
         return
-          'class ${type1.name}${type1.params.length > 0 ? '<${[for (p in type1.params) p.type.toString()].join(', ')}>' : ''}${type1.superClass != null ? ' extends ${type1.superClass.toString()}' : ''}${type1.interfaces.length > 0 ? ' implements ${[for (i in type1.interfaces) i.toString()].join(' implements ')}' : ''} {\n${applyTab([for (f in type1.members.concat(type1.statics)) '${fieldToString(f)};'].join('\n\n'))}\n}';
+          'class ${type1.name}${type1.params.length > 0 ? '<${[for (p in type1.params) '${p.name}${p.constraints.length > 0 ? ':${[for (c in p.constraints) c.type.toString()].join(' & ')}' : ''}'].join(', ')}>' : ''}${type1.superClass != null ? ' extends ${type1.superClass.toString()}' : ''}${type1.interfaces.length > 0 ? ' implements ${[for (i in type1.interfaces) i.toString()].join(' implements ')}' : ''} {\n${applyTab([for (f in type1.members.concat(type1.statics)) '${fieldToString(f)};'].join('\n\n'))}\n}';
 
       case MTEnum(type1):
         return
@@ -41,7 +41,7 @@ class ModuleTypeTools
 
       case CFFunction(args, expr, params, ret):
         return
-          '${field.access.length > 0 ? '${[for (a in field.access) accessToString(a)].join(' ')} ' : ''}function ${field.name}${params.length > 0 ? '<${[for (p in params) p.type.toString()]}>' : ''}(${[for (a in args) '${a.opt ? '?' : ''}${a.name}${a.type != null ? ':${a.type.type.toString()}' : ''}${a.expr != null ? ' = ${a.expr.expr.toString()}' : ''}'].join(', ')})${ret != null ? ':${ret.type.toString()}' : ''} ${expr.expr.toString()}';
+          '${field.access.length > 0 ? '${[for (a in field.access) accessToString(a)].join(' ')} ' : ''}function ${field.name}${params.length > 0 ? '<${[for (p in params) '${p.name}${p.constraints.length > 0 ? ':${[for (c in p.constraints) c.type.toString()].join(' & ')}' : ''}'].join(', ')}>' : ''}(${[for (a in args) '${a.opt ? '?' : ''}${a.name}${a.type != null ? ':${a.type.type.toString()}' : ''}${a.expr != null ? ' = ${a.expr.expr.toString()}' : ''}'].join(', ')})${ret != null ? ':${ret.type.toString()}' : ''} ${expr.expr.toString()}';
     }
   }
 
