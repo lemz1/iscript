@@ -58,13 +58,13 @@ class Parser
   public function new() {}
 
   /**
-   * Parse the given source code and return the parsed module types.
+   * Parse the given source code and return the parsed module.
    * @param source The source code to parse.
    * @throws ParserError If an error occurs during parsing.
    * @param origin The origin for error reporting, defaults to 'LScript'.
-   * @return The module types
+   * @return The module
    */
-  public function parse(source:String, origin:String = 'LScript'):Array<ModuleType>
+  public function parse(source:String, origin:String = 'LScript'):Module
   {
     this.source = source;
     this.origin = origin;
@@ -81,7 +81,10 @@ class Parser
       types.push(type);
     }
 
-    return types;
+    return {
+      pack: curPack,
+      types: types
+    };
   }
 
   function parseModuleType():ModuleType
@@ -612,7 +615,13 @@ class Parser
       pos.max = curToken.pos.max;
       nextToken();
     }
-    return makeModuleType(MTTypedef(name, params, type), pos.min, pos.max);
+    return makeModuleType(MTTypedef(
+      {
+        pack: curPack,
+        name: name,
+        params: params,
+        type: type
+      }), pos.min, pos.max);
   }
 
   function parseFullExpr():Expr
@@ -1553,14 +1562,14 @@ class Parser
         var typeParams = parseDefinedParams();
         if (typeParams.r.length > 0) pos.max = typeParams.pos.max;
 
-        type = makeComplexType(TPath(
+        type = makeComplexType(CTPath(
           {
             pack: typePack,
             name: typeName,
             params: typeParams.r
           }), pos.min, pos.max);
 
-        if (typeVarName != null) type = makeComplexType(TNamed(typeVarName, type), type.pos.min, type.pos.max);
+        if (typeVarName != null) type = makeComplexType(CTNamed(typeVarName, type), type.pos.min, type.pos.max);
 
       case TKBrOpen:
         nextToken();
@@ -1640,7 +1649,7 @@ class Parser
         pos.max = curToken.pos.max;
         nextToken();
 
-        type = makeComplexType(TAnonymous(fields), pos.min, pos.max);
+        type = makeComplexType(CTAnonymous(fields), pos.min, pos.max);
 
       case TKPOpen:
         nextToken();
@@ -1662,15 +1671,15 @@ class Parser
           if (!maybe(TKArrow)) error('Expected ${TKArrow.toString()} for a function type but got ${curToken.token.toString()}');
           nextToken();
           var ret:ComplexType = parseComplexType(false);
-          return makeComplexType(TFunction(args, ret), pos.min, ret.pos.max);
+          return makeComplexType(CTFunction(args, ret), pos.min, ret.pos.max);
         }
 
-        type = makeComplexType(TParent(args[0]), pos.min, args[0].pos.max);
+        type = makeComplexType(CTParent(args[0]), pos.min, args[0].pos.max);
 
       case TKQuestion:
         nextToken();
         var innerType:ComplexType = parseComplexType(false);
-        type = makeComplexType(TOptional(innerType), pos.min, innerType.pos.max);
+        type = makeComplexType(CTOptional(innerType), pos.min, innerType.pos.max);
 
       default:
         return error('Unexpected ${curToken.token.toString()}');
@@ -1688,7 +1697,7 @@ class Parser
         nextToken();
       }
       var ret:ComplexType = args.pop();
-      return makeComplexType(TFunction(args, ret), pos.min, ret.pos.max);
+      return makeComplexType(CTFunction(args, ret), pos.min, ret.pos.max);
     }
 
     return type;
@@ -1940,12 +1949,7 @@ class Parser
   {
     return {
       expr: expr,
-      pos:
-        {
-          min: min,
-          max: max,
-          origin: origin
-        }
+      pos: makePos(min, max)
     };
   }
 
@@ -1953,12 +1957,7 @@ class Parser
   {
     return {
       type: type,
-      pos:
-        {
-          min: min,
-          max: max,
-          origin: origin
-        }
+      pos: makePos(min, max)
     };
   }
 
@@ -1969,12 +1968,7 @@ class Parser
       type: type,
       access: access,
       meta: meta,
-      pos:
-        {
-          min: min,
-          max: max,
-          origin: origin
-        }
+      pos: makePos(min, max)
     };
   }
 
@@ -1982,12 +1976,20 @@ class Parser
   {
     return {
       type: type,
-      pos:
-        {
-          min: min,
-          max: max,
-          origin: origin
-        }
+      pos: makePos(min, max)
+    };
+  }
+
+  function makePos(min:Int, max:Int):Position
+  {
+    var line:Int = 0;
+    for (i in 0...min + 1)
+      if (source.charCodeAt(i) == '\n'.code) line++;
+    return {
+      min: min,
+      max: max,
+      line: line,
+      origin: origin
     };
   }
 }

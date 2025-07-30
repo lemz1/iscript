@@ -12,22 +12,22 @@ class ComplexTypeTools
   {
     switch (type)
     {
-      case TPath(path):
+      case CTPath(path):
         return path.toString();
 
-      case TFunction(args, ret):
+      case CTFunction(args, ret):
         return '(${[for (arg in args) arg.type.toString()].join(', ')}) -> ${ret.type.toString()}';
 
-      case TAnonymous(fields):
+      case CTAnonymous(fields):
         return '{\n${applyTab([for (field in fields) '${field.meta.has(':optional') ? '?' : ''}${field.name}:${field.type.type.toString()}'].join(',\n'))}\n}';
 
-      case TParent(type1):
+      case CTParent(type1):
         return '(${type1.type.toString()})';
 
-      case TOptional(type1):
+      case CTOptional(type1):
         return '?${type1.type.toString()}';
 
-      case TNamed(name, type1):
+      case CTNamed(name, type1):
         return '${name}:${type1.type.toString()}';
     }
   }

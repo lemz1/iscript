@@ -13,28 +13,21 @@ class TestSuite extends Test
   public function test():Void
   {
     assertPass("
-    class Class 
+    package script;
+
+    class Math 
     {
       public static final PI:Float = 3.1415926;
 
-      public static function max<T:Arithmetic>(a:T, b:T):T 
+      public static function max(a:Float, b:Float):Float 
       {
         return a > b ? a : b;  
       }
 
-      public static function min<T:Arithmetic>(a:T, b:T):T 
+      public static function min(a:Float, b:Float):Float 
       {
         return a < b ? a : b;  
       }
-    }
-
-    enum Enum 
-    {
-      F1;
-      F2();
-      F3(a:Float);
-      F4(?a:Float);
-      F5(?a:Float, b:Int);
     }
     ");
   }
@@ -44,9 +37,9 @@ class TestSuite extends Test
     try
     {
       var parser:Parser = new Parser();
-      var types:Array<ModuleType> = parser.parse(code);
-      var output:String = [for (t in types) t.type.toString()].join('\n\n');
-      trace(output);
+      var module:Module = parser.parse(code);
+      var compiler:Compiler = new Compiler();
+      var interpreter:Interpreter = compiler.compile([module]);
       Assert.pass();
     }
     catch (e:LexerError)

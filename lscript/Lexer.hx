@@ -47,14 +47,14 @@ class Lexer
    */
   public function nextToken():Token
   {
-    if (isEof()) return make(TKEof, pos);
+    if (isEof()) return makeToken(TKEof, pos);
 
     if (curFormattedString == null)
     {
       while ((curChar >= '\t'.code && curChar <= '\r'.code) || (curChar == ' '.code))
       {
         nextChar();
-        if (isEof()) return make(TKEof, pos);
+        if (isEof()) return makeToken(TKEof, pos);
       }
     }
 
@@ -65,7 +65,7 @@ class Lexer
       case c if (inDoubleQuotes && c != '"'.code):
         while (curChar != '"'.code)
           if (!escapeCharacter()) nextChar();
-        return make(TKString(source.substring(startPos, pos)), startPos);
+        return makeToken(TKString(source.substring(startPos, pos)), startPos);
 
       case c if (curFormattedString != null && !curFormattedString.inFormat && c != '\''.code):
         while (curChar != '\''.code)
@@ -77,7 +77,7 @@ class Lexer
             if (!curFormattedString.dollar)
             {
               curFormattedString.dollar = true;
-              return make(TKString(source.substring(startPos, pos)), startPos);
+              return makeToken(TKString(source.substring(startPos, pos)), startPos);
             }
             else
             {
@@ -85,20 +85,20 @@ class Lexer
               if (curChar == '_'.code || (curChar >= 'a'.code && curChar <= 'z'.code) || (curChar >= 'A'.code && curChar <= 'Z'.code))
               {
                 curFormattedString.inFormat = true;
-                return make(TKDollar, startPos);
+                return makeToken(TKDollar, startPos);
               }
               else if (curChar == '{'.code)
               {
                 curFormattedString.inFormat = true;
                 curFormattedString.dollar = false;
-                return make(TKDollar, startPos);
+                return makeToken(TKDollar, startPos);
               }
               else
               {
                 curFormattedString.dollar = false;
                 if (curChar == '\''.code)
                 {
-                  return make(TKString('$'), startPos);
+                  return makeToken(TKString('$'), startPos);
                 }
                 else
                 {
@@ -113,28 +113,28 @@ class Lexer
             nextChar();
           }
         }
-        return make(TKString(source.substring(startPos, pos)), startPos);
+        return makeToken(TKString(source.substring(startPos, pos)), startPos);
 
       case '('.code:
         nextChar();
-        return make(TKPOpen, startPos);
+        return makeToken(TKPOpen, startPos);
 
       case ')'.code:
         nextChar();
-        return make(TKPClosed, startPos);
+        return makeToken(TKPClosed, startPos);
 
       case '['.code:
         nextChar();
-        return make(TKBkOpen, startPos);
+        return makeToken(TKBkOpen, startPos);
 
       case ']'.code:
         nextChar();
-        return make(TKBkClosed, startPos);
+        return makeToken(TKBkClosed, startPos);
 
       case '{'.code:
         if (curFormattedString != null) curFormattedString.braceCount++;
         nextChar();
-        return make(TKBrOpen, startPos);
+        return makeToken(TKBrOpen, startPos);
 
       case '}'.code:
         if (curFormattedString != null)
@@ -143,12 +143,12 @@ class Lexer
           if (curFormattedString.braceCount == 0) curFormattedString.inFormat = false;
         }
         nextChar();
-        return make(TKBrClosed, startPos);
+        return makeToken(TKBrClosed, startPos);
 
       case '"'.code:
         inDoubleQuotes = !inDoubleQuotes;
         nextChar();
-        return make(TKDoubleQuote, startPos);
+        return makeToken(TKDoubleQuote, startPos);
 
       case '\''.code:
         if (curFormattedString == null || curFormattedString.inFormat)
@@ -160,11 +160,11 @@ class Lexer
           formattedStrings.pop();
         }
         nextChar();
-        return make(TKSingleQuote, startPos);
+        return makeToken(TKSingleQuote, startPos);
 
       case ','.code:
         nextChar();
-        return make(TKComma, startPos);
+        return makeToken(TKComma, startPos);
 
       // this is handled when checking for numeric literals
       // case '.'.code:
@@ -173,15 +173,15 @@ class Lexer
 
       case ':'.code:
         nextChar();
-        return make(TKColon, startPos);
+        return makeToken(TKColon, startPos);
 
       case ';'.code:
         nextChar();
-        return make(TKSemicolon, startPos);
+        return makeToken(TKSemicolon, startPos);
 
       case '$'.code:
         nextChar();
-        return make(TKDollar, startPos);
+        return makeToken(TKDollar, startPos);
 
       case '?'.code:
         nextChar();
@@ -191,21 +191,21 @@ class Lexer
           if (curChar == '='.code)
           {
             nextChar();
-            return make(TKOp('??='), startPos);
+            return makeToken(TKOp('??='), startPos);
           }
           else
           {
-            return make(TKOp('??'), startPos);
+            return makeToken(TKOp('??'), startPos);
           }
         }
         else if (curChar == '.'.code)
         {
           nextChar();
-          return make(TKQuestionDot, startPos);
+          return makeToken(TKQuestionDot, startPos);
         }
         else
         {
-          return make(TKQuestion, startPos);
+          return makeToken(TKQuestion, startPos);
         }
 
       case '@'.code:
@@ -223,7 +223,7 @@ class Lexer
           || curChar == '_'.code)
           nextChar();
 
-        return make(TKMeta(source.substring(startPos + 1, pos)), startPos);
+        return makeToken(TKMeta(source.substring(startPos + 1, pos)), startPos);
 
       // Numeric literals
       case c if ((c >= '0'.code && c <= '9'.code) || (c == '.'.code)):
@@ -239,14 +239,14 @@ class Lexer
             if (curChar == '.'.code)
             {
               nextChar();
-              return make(TKOp('...'), startPos);
+              return makeToken(TKOp('...'), startPos);
             }
             else
             {
               error('Invalid operator: "${source.substring(startPos, pos)}"', startPos, pos);
             }
           }
-          return make(TKDot, startPos);
+          return makeToken(TKDot, startPos);
         }
 
         if (firstChar == '0'.code && (curChar == 'x'.code || curChar == 'X'.code))
@@ -259,7 +259,7 @@ class Lexer
             if ((pos - startPos) >= 10) error('Invalid hexadecimal integer: Cannot have more than 8 digits', startPos, pos);
             nextChar();
           }
-          return make(TKInt(source.substring(startPos, pos)), startPos);
+          return makeToken(TKInt(source.substring(startPos, pos)), startPos);
         }
 
         while (curChar >= '0'.code && curChar <= '9'.code)
@@ -275,7 +275,7 @@ class Lexer
           if (curChar == '.'.code) // handle `...` operator
           {
             pos--;
-            return make(TKInt(source.substring(startPos, pos)), startPos);
+            return makeToken(TKInt(source.substring(startPos, pos)), startPos);
           }
 
           if (curChar != 'e'.code && curChar != 'E'.code)
@@ -311,9 +311,9 @@ class Lexer
           }
         }
 
-        if (isFloat) return make(TKFloat(source.substring(startPos, pos)), startPos);
+        if (isFloat) return makeToken(TKFloat(source.substring(startPos, pos)), startPos);
         else
-          return make(TKInt(source.substring(startPos, pos)), startPos);
+          return makeToken(TKInt(source.substring(startPos, pos)), startPos);
 
       // Identifiers
       case c if ((c >= 'a'.code && c <= 'z'.code) || (c >= 'A'.code && c <= 'Z'.code) || c == '_'.code):
@@ -331,9 +331,9 @@ class Lexer
           nextChar();
 
         var ident:String = source.substring(startPos, pos);
-        if (ident == 'is') return make(TKOp(ident), startPos);
+        if (ident == 'is') return makeToken(TKOp(ident), startPos);
         else
-          return make(TKIdent(ident), startPos);
+          return makeToken(TKIdent(ident), startPos);
 
       // Operators
       case c
@@ -345,13 +345,43 @@ class Lexer
         if (firstChar == '-'.code && curChar == '>'.code)
         {
           nextChar();
-          return make(TKArrow, startPos);
+          return makeToken(TKArrow, startPos);
         }
 
         if (firstChar == '='.code && curChar == '>'.code)
         {
           nextChar();
-          return make(TKEqualsArrow, startPos);
+          return makeToken(TKEqualsArrow, startPos);
+        }
+
+        if (firstChar == '/'.code && curChar == '/'.code)
+        {
+          nextChar();
+          while (curChar != '\n'.code)
+            nextChar();
+          nextChar();
+          return nextToken();
+        }
+
+        if (firstChar == '/'.code && curChar == '*'.code)
+        {
+          nextChar();
+          while (true)
+          {
+            if (curChar == '*'.code)
+            {
+              nextChar();
+              if (curChar == '/'.code)
+              {
+                nextChar();
+                return nextToken();
+              }
+            }
+            else
+            {
+              nextChar();
+            }
+          }
         }
 
         if (curChar == '='.code
@@ -375,11 +405,11 @@ class Lexer
           }
         }
 
-        return make(TKOp(source.substring(startPos, pos)), startPos);
+        return makeToken(TKOp(source.substring(startPos, pos)), startPos);
 
       case c if (c == '!'.code || c == '~'.code):
         nextChar();
-        return make(TKOp(String.fromCharCode(c)), startPos);
+        return makeToken(TKOp(String.fromCharCode(c)), startPos);
 
       default:
         throw 'Should not reach here: $curChar';
@@ -447,27 +477,30 @@ class Lexer
     return (curChar >= '\t'.code && curChar <= '\r'.code) || (curChar == ' '.code);
   }
 
-  function make(token:TokenDef, min:Int):Token
+  function makeToken(token:TokenDef, min:Int):Token
   {
     return {
       token: token,
-      pos:
-        {
-          min: min,
-          max: token == TKEof ? pos : pos - 1,
-          origin: origin
-        }
+      pos: makePos(min, token == TKEof ? pos : pos - 1)
     };
   }
 
-  function error(message:String, startPos:Int, endPos:Int):LexerError
+  function makePos(min:Int, max:Int):Position
   {
-    throw new LexerError(message,
-      {
-        min: startPos,
-        max: endPos,
-        origin: origin
-      }, source);
+    var line:Int = 0;
+    for (i in 0...min + 1)
+      if (source.charCodeAt(i) == '\n'.code) line++;
+    return {
+      min: min,
+      max: max,
+      line: line,
+      origin: origin
+    };
+  }
+
+  function error(message:String, min:Int, max:Int):LexerError
+  {
+    throw new LexerError(message, makePos(min, max), source);
   }
 }
 

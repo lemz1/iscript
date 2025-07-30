@@ -18,16 +18,16 @@ class ModuleTypeTools
       case MTImport(path, star, name):
         return 'import ${path.join('.')}${star ? '.*' : ''}${name != null ? ' as ${name}' : ''}';
 
-      case MTClass(type1):
+      case MTClass(cls):
         return
-          'class ${type1.name}${type1.params.length > 0 ? '<${[for (p in type1.params) '${p.name}${p.constraints.length > 0 ? ':${[for (c in p.constraints) c.type.toString()].join(' & ')}' : ''}'].join(', ')}>' : ''}${type1.superClass != null ? ' extends ${type1.superClass.toString()}' : ''}${type1.interfaces.length > 0 ? ' implements ${[for (i in type1.interfaces) i.toString()].join(' implements ')}' : ''} {\n${applyTab([for (f in type1.members.concat(type1.statics)) '${fieldToString(f)};'].join('\n\n'))}\n}';
+          'class ${cls.name}${cls.params.length > 0 ? '<${[for (p in cls.params) '${p.name}${p.constraints.length > 0 ? ':${[for (c in p.constraints) c.type.toString()].join(' & ')}' : ''}'].join(', ')}>' : ''}${cls.superClass != null ? ' extends ${cls.superClass.toString()}' : ''}${cls.interfaces.length > 0 ? ' implements ${[for (i in cls.interfaces) i.toString()].join(' implements ')}' : ''} {\n${applyTab([for (f in cls.members.concat(cls.statics)) '${fieldToString(f)};'].join('\n\n'))}\n}';
 
-      case MTEnum(type1):
+      case MTEnum(enm):
         return
-          'enum ${type1.name}${type1.params.length > 0 ? '<${[for (p in type1.params) p.type.toString()].join(', ')}>' : ''} {\n${applyTab([for (f in type1.fields) '${f.name}${f.args.length > 0 ? '(${[for (a in f.args) '${a.opt ? '?' : ''}${a.name}:${a.type.type.toString()}'].join(', ')})' : ''};'].join('\n'))}\n}';
+          'enum ${enm.name}${enm.params.length > 0 ? '<${[for (p in enm.params) p.type.toString()].join(', ')}>' : ''} {\n${applyTab([for (f in enm.fields) '${f.name}${f.args.length > 0 ? '(${[for (a in f.args) '${a.opt ? '?' : ''}${a.name}:${a.type.type.toString()}'].join(', ')})' : ''};'].join('\n'))}\n}';
 
-      case MTTypedef(name, params, type1):
-        return 'typedef ${name}${params.length > 0 ? '<${[for (p in params) p.type.toString()].join(', ')}>' : ''} = ${type1.type.toString()}';
+      case MTTypedef(def):
+        return 'typedef ${def.name}${def.params.length > 0 ? '<${[for (p in def.params) p.type.toString()].join(', ')}>' : ''} = ${def.type.type.toString()}';
     }
   }
 

@@ -4,6 +4,7 @@ typedef Position =
 {
   min:Int,
   max:Int,
+  line:Int,
   origin:String,
 }
 
@@ -65,12 +66,12 @@ typedef Anonymous =
 
 enum ComplexTypeDef
 {
-  TPath(path:TypePath);
-  TFunction(args:Array<ComplexType>, ret:ComplexType);
-  TAnonymous(fields:Array<Anonymous>);
-  TParent(type:ComplexType);
-  TOptional(type:ComplexType);
-  TNamed(name:String, type:ComplexType);
+  CTPath(path:TypePath);
+  CTFunction(args:Array<ComplexType>, ret:ComplexType);
+  CTAnonymous(fields:Array<Anonymous>);
+  CTParent(type:ComplexType);
+  CTOptional(type:ComplexType);
+  CTNamed(name:String, type:ComplexType);
 }
 
 typedef ComplexType =
@@ -227,17 +228,31 @@ typedef EnumType =
   meta:Metadata,
 }
 
+typedef TypedefType =
+{
+  pack:Array<String>,
+  name:String,
+  params:Array<ComplexType>,
+  type:ComplexType,
+}
+
 enum ModuleTypeDef
 {
   MTPackage(pack:Array<String>);
   MTImport(path:Array<String>, star:Bool, name:Null<String>);
-  MTClass(type:ClassType);
-  MTEnum(type:EnumType);
-  MTTypedef(name:String, params:Array<ComplexType>, type:ComplexType);
+  MTClass(cls:ClassType);
+  MTEnum(enm:EnumType);
+  MTTypedef(def:TypedefType);
 }
 
 typedef ModuleType =
 {
   type:ModuleTypeDef,
   pos:Position,
+}
+
+typedef Module =
+{
+  pack:Array<String>,
+  types:Array<ModuleType>,
 }
