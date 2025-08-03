@@ -70,7 +70,7 @@ class Compiler
           case MTClass(cls):
             var decl:ScriptedClassDecl = new ScriptedClassDecl(cls.pack, cls.name);
 
-            for (field in cls.members)
+            for (field in cls.members.concat(cls.statics))
             {
               switch (field.type)
               {
