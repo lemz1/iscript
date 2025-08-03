@@ -44,11 +44,7 @@ class TestSuite extends Test
           c.stack.restore(oldBaseIndex, oldLength);
           return r;
         }
-        var start = haxe.Timer.stamp();
-        for (_ in 0...10000)
-          lol(context);
-        var end = haxe.Timer.stamp();
-        trace(end - start);
+        trace(lol(context));
       }
       Assert.pass();
     }

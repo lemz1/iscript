@@ -23,6 +23,7 @@ class Compiler
 
   var expectedReturnType:ComplexType;
   var stack:Array<String>;
+  var baseIndex:Int;
 
   public function new()
   {
@@ -36,6 +37,7 @@ class Compiler
     this.curModule = null;
     this.expectedReturnType = makeComplexType('Void');
     this.stack = [];
+    this.baseIndex = 0;
   }
 
   public function compile(modules:Array<Module>):Context
@@ -46,6 +48,7 @@ class Compiler
     curModule = null;
     expectedReturnType = makeComplexType('Void');
     stack = [];
+    baseIndex = 0;
 
     registerScriptedTypes();
     validateModules();
@@ -76,6 +79,7 @@ class Compiler
               {
                 case CFVar(get, set, type, expr):
                   stack = [];
+                  baseIndex = 0;
 
                   var action:Null<ScriptedAction> = expr != null ? generateAction(context, expr) : null;
 
@@ -90,6 +94,7 @@ class Compiler
 
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
+                  baseIndex = 0;
 
                   var action = generateAction(context, expr);
 
@@ -147,10 +152,14 @@ class Compiler
 
       case EIdent(name):
         var index:Int = stack.lastIndexOf(name);
+        if (index < baseIndex)
+        {
+          return error('Unknown identifier ${name}', expr.pos);
+        }
         return (c) -> c.stack.get(index);
 
-      case EField(expr, field, isSafe):
-        return null;
+      case EField(expr1, field, isSafe):
+        return error('Field access not implemented yet', expr.pos);
 
       case EVars(vars):
         var actions:Array<ScriptedAction> = [];
@@ -296,7 +305,19 @@ class Compiler
         return (c) -> [for (action in actions) action(c)];
 
       case EObjectDecl(fields):
-        return error('TODO', expr.pos);
+        var names:Array<String> = [];
+        var actions:Array<ScriptedAction> = [];
+        for (field in fields)
+        {
+          names.push(field.name);
+          actions.push(generateAction(context, field.expr));
+        }
+        return (c) -> {
+          var object:Dynamic = {};
+          for (i in 0...actions.length)
+            Reflect.setField(object, names[i], actions[i](c));
+          return object;
+        }
 
       case ECall(expr1, args):
         var action1:ScriptedAction = generateAction(context, expr1);
@@ -304,17 +325,30 @@ class Compiler
         return (c) -> {
           for (action in actionArgs)
             c.stack.push(action(c));
-          var r:Dynamic = action1(c)();
+          var r:Dynamic = action1(c)(c);
           c.stack.restore(c.stack.baseIndex, c.stack.length - actionArgs.length);
           return r;
         }
 
       case ENew(path, args):
         var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, arg)];
-        return error('TODO', expr.pos);
+        return (c) -> {
+          var oldLength:Int = c.stack.length;
+          for (action in actionArgs)
+            c.stack.push(action(c));
+          var r:Dynamic = null;
+          c.stack.restore(c.stack.baseIndex, oldLength);
+          return r;
+        }
 
       case EFunction(args, expr1, name, ret):
+        var oldStackBaseIndex:Int = baseIndex;
+        var oldStackLength:Int = stack.length;
+        for (arg in args)
+          stack.push(arg.name);
         var action1:ScriptedAction = generateAction(context, expr1);
+        stack.resize(oldStackLength);
+        baseIndex = oldStackBaseIndex;
         var argLength:Int = args.length;
         var fun = (c:Context) -> {
           var oldBaseIndex:Int = c.stack.baseIndex;
@@ -334,7 +368,7 @@ class Compiler
         }
         else
         {
-          return (c) -> fun;
+          return (_) -> fun;
         }
 
       case EBlock(exprs):
@@ -395,7 +429,11 @@ class Compiler
         {
           return (c) -> {
             do
-              action1(c)
+            {
+              var oldLength:Int = c.stack.length;
+              action1(c);
+              c.stack.restore(c.stack.baseIndex, oldLength);
+            }
             while (actionCond(c));
             return null;
           }
@@ -404,7 +442,11 @@ class Compiler
         {
           return (c) -> {
             while (actionCond(c))
+            {
+              var oldLength:Int = c.stack.length;
               action1(c);
+              c.stack.restore(c.stack.baseIndex, oldLength);
+            }
             return null;
           }
         }
@@ -412,11 +454,28 @@ class Compiler
       case ESwitch(expr1, cases, defaultExpr):
         return error('TODO', expr.pos);
 
-      case ETry(expr1, catches):
-        return error('TODO', expr.pos);
+      case ETry(expr1, name, catchExpr, type):
+        var action1:ScriptedAction = generateAction(context, expr1);
+        stack.push(name);
+        var actionCatch:ScriptedAction = generateAction(context, catchExpr);
+        stack.pop();
+        return (c) -> {
+          try
+          {
+            return action1(c);
+          }
+          catch (e:Dynamic)
+          {
+            c.stack.push(e);
+            var r:Dynamic = actionCatch(c);
+            c.stack.pop();
+            return r;
+          }
+        };
 
       case EThrow(expr1):
-        return error('TODO', expr.pos);
+        var action1:ScriptedAction = generateAction(context, expr1);
+        return (c) -> throw action1(c);
 
       case EReturn(expr1):
         if (expr1 == null) return (_) -> null;
@@ -436,10 +495,12 @@ class Compiler
         return (c) -> actionCond(c) ? actionEIf(c) : actionEElse(c);
 
       case ECheckType(expr1, type):
-        return error('TODO', expr.pos);
+        var action1:ScriptedAction = generateAction(context, expr1);
+        return (c) -> action1(c);
 
       case EMeta(name, args, expr1):
-        return error('TODO', expr.pos);
+        var action1:ScriptedAction = generateAction(context, expr1);
+        return (c) -> action1(c);
     }
   }
 

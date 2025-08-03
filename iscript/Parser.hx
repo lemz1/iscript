@@ -663,8 +663,8 @@ class Parser
       case ESwitch(_, _, _):
         return true;
 
-      case ETry(_, catches):
-        return isBlock(catches[catches.length - 1].expr);
+      case ETry(_, _, catchExpr, _):
+        return isBlock(catchExpr);
 
       case EThrow(expr1):
         return isBlock(expr1);
@@ -1054,40 +1054,30 @@ class Parser
       case 'try':
         nextToken();
         var expr:Expr = parseExpr();
-        var catches:Array<Catch> = [];
-        while (true)
-        {
-          ensure(TKIdent('catch'));
-          nextToken();
-          ensure(TKPOpen);
-          nextToken();
-          var name:String = switch (curToken.token)
-          {
-            case TKIdent(name):
-              name;
-            default:
-              error('Expected an identifier but got ${curToken.token.toString()}');
-          }
-          nextToken();
-          var type:Null<ComplexType> = null;
-          if (maybe(TKColon))
-          {
-            nextToken();
-            type = parseComplexType();
-          }
-          ensure(TKPClosed);
-          nextToken();
-          var catchExpr:Expr = parseExpr();
-          catches.push(
-            {
-              name: name,
-              expr: catchExpr,
-              type: type
-            });
 
-          if (!maybe(TKIdent('catch'))) break;
+        ensure(TKIdent('catch'));
+        nextToken();
+        ensure(TKPOpen);
+        nextToken();
+        var name:String = switch (curToken.token)
+        {
+          case TKIdent(name):
+            name;
+          default:
+            error('Expected an identifier but got ${curToken.token.toString()}');
         }
-        return makeExpr(ETry(expr, catches), pos.min, catches[catches.length - 1].expr.pos.max);
+        nextToken();
+        var type:Null<ComplexType> = null;
+        if (maybe(TKColon))
+        {
+          nextToken();
+          type = parseComplexType();
+        }
+        ensure(TKPClosed);
+        nextToken();
+        var catchExpr:Expr = parseExpr();
+
+        return makeExpr(ETry(expr, name, catchExpr, type), pos.min, catchExpr.pos.max);
 
       default:
         nextToken();
@@ -1377,7 +1367,9 @@ class Parser
         error('Unexpected ${curToken.token.toString()}');
     }
     nextToken();
-    var expr:Expr = parseExpr();
+    var expr:Expr = parsePrimary();
+    var expr:Expr = parsePostfixMaybe(expr);
+    var expr:Expr = parseFieldMaybe(expr);
     return makeExpr(EUnop(op, false, expr), pos.min, expr.pos.max);
   }
 
@@ -1745,8 +1737,8 @@ class Parser
       switch (curToken.token)
       {
         case TKIdent(name):
-          var _:Expr = parseIdent();
-          fieldExpr = makeExpr(EField(fieldExpr, name, isSafe), pos.min, curToken.pos.max);
+          var identExpr:Expr = parseIdent();
+          fieldExpr = makeExpr(EField(fieldExpr, name, isSafe), pos.min, identExpr.pos.max);
           fieldExpr = parsePostfixMaybe(fieldExpr);
         default:
           error('Expected a field name but got ${curToken.token.toString()}');
@@ -1824,6 +1816,8 @@ class Parser
       nextToken();
 
       var rightHandSide:Expr = parsePrimary();
+      var rightHandSide:Expr = parsePostfixMaybe(rightHandSide);
+      var rightHandSide:Expr = parseFieldMaybe(rightHandSide);
 
       var nextPrecedence:Int = getPrecedence();
       var isRightAssociative:Bool = RIGHT_ASSOCIATIVE.contains(op);

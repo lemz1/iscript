@@ -116,13 +116,6 @@ typedef Case =
   ?guard:Expr,
 }
 
-typedef Catch =
-{
-  name:String,
-  expr:Expr,
-  ?type:ComplexType,
-}
-
 enum ExprDef
 {
   EConst(constant:Constant);
@@ -143,7 +136,7 @@ enum ExprDef
   EIf(cond:Expr, expr1:Expr, ?expr2:Expr);
   EWhile(cond:Expr, expr:Expr, doWhile:Bool);
   ESwitch(expr:Expr, cases:Array<Case>, ?defaultExpr:Expr);
-  ETry(expr:Expr, catches:Array<Catch>);
+  ETry(expr:Expr, name:String, catchExpr:Expr, ?type:ComplexType);
   EThrow(expr:Expr);
   EReturn(?expr:Expr);
   EBreak;
