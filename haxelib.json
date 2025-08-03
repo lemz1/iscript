@@ -1,6 +1,6 @@
 {
-  "name": "lscript",
-  "url": "https://github.com/lemz1/lscript",
+  "name": "iscript",
+  "url": "https://github.com/lemz1/iscript",
   "license": "MIT",
   "description": "Interpret scripts written in Haxe at runtime.",
   "version": "0.1.0",

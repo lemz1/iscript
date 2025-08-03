@@ -1,8 +1,8 @@
-package lscript;
+package iscript;
 
-import lscript.Expr;
+import iscript.Expr;
 
-using lscript.Tools;
+using iscript.Tools;
 using StringTools;
 
 class Parser
@@ -61,10 +61,10 @@ class Parser
    * Parse the given source code and return the parsed module.
    * @param source The source code to parse.
    * @throws ParserError If an error occurs during parsing.
-   * @param origin The origin for error reporting, defaults to 'LScript'.
+   * @param origin The origin for error reporting, defaults to 'iscript'.
    * @return The module
    */
-  public function parse(source:String, origin:String = 'LScript'):Module
+  public function parse(source:String, origin:String = 'iscript'):Module
   {
     this.source = source;
     this.origin = origin;

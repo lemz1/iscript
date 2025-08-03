@@ -1,4 +1,4 @@
--main lscript.tests.TestRunner
+-main iscript.tests.TestRunner
 -dce no
 -lib utest
 -D hscriptPos

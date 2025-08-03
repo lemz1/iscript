@@ -1,4 +1,4 @@
-package lscript;
+package iscript;
 
 class Stack
 {

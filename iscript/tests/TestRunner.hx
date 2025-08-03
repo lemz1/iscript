@@ -1,4 +1,4 @@
-package lscript.tests;
+package iscript.tests;
 
 import utest.Runner;
 import utest.ui.Report;

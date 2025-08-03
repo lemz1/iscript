@@ -1,6 +1,6 @@
-package lscript;
+package iscript;
 
-import lscript.Expr;
+import iscript.Expr;
 
 using StringTools;
 
@@ -25,10 +25,10 @@ class Lexer
 
   /**
    * @param source The source code to tokenize.
-   * @param origin  The origin for error reporting, defaults to 'LScript'.
+   * @param origin  The origin for error reporting, defaults to 'iscript'.
    * @throws String if source is null or empty. 
    */
-  public function new(source:String, origin:String = 'LScript')
+  public function new(source:String, origin:String = 'iscript')
   {
     if (source == null) throw "Source cannot be null";
 

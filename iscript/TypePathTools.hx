@@ -1,8 +1,8 @@
-package lscript;
+package iscript;
 
-import lscript.Expr;
+import iscript.Expr;
 
-using lscript.Tools;
+using iscript.Tools;
 
 class TypePathTools
 {

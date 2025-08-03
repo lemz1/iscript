@@ -1,6 +1,6 @@
-package lscript;
+package iscript;
 
-@:allow(lscript.Compiler)
+@:allow(iscript.Compiler)
 class Context
 {
   var stack:Stack;

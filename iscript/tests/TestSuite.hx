@@ -1,12 +1,12 @@
-package lscript.tests;
+package iscript.tests;
 
-import lscript.Expr;
-import lscript.Parser;
-import lscript.Lexer;
+import iscript.Expr;
+import iscript.Parser;
+import iscript.Lexer;
 import utest.Test;
 import utest.Assert;
 
-using lscript.Tools;
+using iscript.Tools;
 
 class TestSuite extends Test
 {
