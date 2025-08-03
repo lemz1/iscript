@@ -4,7 +4,6 @@ typedef Position =
 {
   min:Int,
   max:Int,
-  line:Int,
   origin:String,
 }
 
@@ -253,6 +252,7 @@ typedef ModuleType =
 
 typedef Module =
 {
+  source:String,
   pack:Array<String>,
   types:Array<ModuleType>,
 }

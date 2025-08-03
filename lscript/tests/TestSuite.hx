@@ -17,16 +17,9 @@ class TestSuite extends Test
 
     class Math 
     {
-      public static final PI:Float = 3.1415926;
-
-      public static function max(a:Float, b:Float):Float 
+      public function fun(a:Float, b:Float):Float 
       {
-        return a > b ? a : b;  
-      }
-
-      public static function min(a:Float, b:Float):Float 
-      {
-        return a < b ? a : b;  
+        return a + b;
       }
     }
     ");
@@ -39,7 +32,20 @@ class TestSuite extends Test
       var parser:Parser = new Parser();
       var module:Module = parser.parse(code);
       var compiler:Compiler = new Compiler();
-      var interpreter:Interpreter = compiler.compile([module]);
+      var context:Context = compiler.compile([module]);
+      @:privateAccess {
+        var lol = (c:Context) -> {
+          var oldBaseIndex:Int = c.stack.baseIndex;
+          var oldLength:Int = c.stack.length;
+          var fun = c.functions.get('script.Math').get('fun');
+          c.stack.push(5);
+          c.stack.push(15);
+          var r:Dynamic = fun(c);
+          c.stack.restore(oldBaseIndex, oldLength);
+          return r;
+        }
+        trace(lol(context));
+      }
       Assert.pass();
     }
     catch (e:LexerError)

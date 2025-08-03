@@ -82,6 +82,7 @@ class Parser
     }
 
     return {
+      source: source,
       pack: curPack,
       types: types
     };
@@ -1982,13 +1983,9 @@ class Parser
 
   function makePos(min:Int, max:Int):Position
   {
-    var line:Int = 0;
-    for (i in 0...min + 1)
-      if (source.charCodeAt(i) == '\n'.code) line++;
     return {
       min: min,
       max: max,
-      line: line,
       origin: origin
     };
   }

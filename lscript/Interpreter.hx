@@ -1,3 +1,0 @@
-package lscript;
-
-class Interpreter {}
