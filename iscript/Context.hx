@@ -1,15 +1,22 @@
 package iscript;
 
+import iscript.ScriptedClass;
+
 @:allow(iscript.Compiler)
 class Context
 {
   var stack:Stack;
 
-  var functions:Map<String, Map<String, Context->Dynamic>>;
+  var scriptedClassDecls:Map<String, ScriptedClassDecl>;
 
   public function new()
   {
     this.stack = new Stack();
-    this.functions = new Map<String, Map<String, Context->Dynamic>>();
+    this.scriptedClassDecls = new Map<String, ScriptedClassDecl>();
+  }
+
+  public function createInstance(path:String):ScriptedClass
+  {
+    return scriptedClassDecls.get(path).createInstance(this);
   }
 }

@@ -34,17 +34,21 @@ class TestSuite extends Test
       var compiler:Compiler = new Compiler();
       var context:Context = compiler.compile([module]);
       @:privateAccess {
+        var scriptedClass:ScriptedClass = context.createInstance('script.Math');
         var lol = (c:Context) -> {
           var oldBaseIndex:Int = c.stack.baseIndex;
           var oldLength:Int = c.stack.length;
-          var fun = c.functions.get('script.Math').get('fun');
           c.stack.push(5);
           c.stack.push(15);
-          var r:Dynamic = fun(c);
+          var r:Dynamic = scriptedClass.call(c, 'fun');
           c.stack.restore(oldBaseIndex, oldLength);
           return r;
         }
-        trace(lol(context));
+        var start = haxe.Timer.stamp();
+        for (_ in 0...10000)
+          lol(context);
+        var end = haxe.Timer.stamp();
+        trace(end - start);
       }
       Assert.pass();
     }

@@ -1,6 +1,7 @@
 package iscript;
 
 import iscript.Expr;
+import iscript.ScriptedClass;
 
 using iscript.Tools;
 using StringTools;
@@ -67,16 +68,32 @@ class Compiler
         switch (type.type)
         {
           case MTClass(cls):
+            var decl:ScriptedClassDecl = new ScriptedClassDecl(cls.pack, cls.name);
+
             for (field in cls.members)
             {
               switch (field.type)
               {
+                case CFVar(get, set, type, expr):
+                  stack = [];
+
+                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, expr) : null;
+
+                  if (field.access.contains(AStatic))
+                  {
+                    decl.staticVariables.set(field.name, action);
+                  }
+                  else
+                  {
+                    decl.memberVariables.set(field.name, action);
+                  }
+
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
 
                   var action = generateAction(context, expr);
 
-                  var fun:Context->Dynamic = (c) -> {
+                  var fun:ScriptedAction = (c) -> {
                     var oldBaseIndex:Int = c.stack.baseIndex;
                     var oldLength:Int = c.stack.length;
                     var r:Dynamic = action(c);
@@ -84,11 +101,18 @@ class Compiler
                     return r;
                   }
 
-                  context.functions.set(getClassPath(cls), [field.name => fun]);
-
-                default:
+                  if (field.access.contains(AStatic))
+                  {
+                    decl.staticFunctions.set(field.name, fun);
+                  }
+                  else
+                  {
+                    decl.memberFunctions.set(field.name, fun);
+                  }
               }
             }
+
+            context.scriptedClassDecls.set(getClassPath(cls), decl);
 
           default:
         }
@@ -98,7 +122,7 @@ class Compiler
     return context;
   }
 
-  function generateAction(context:Context, expr:Expr):Context->Dynamic
+  function generateAction(context:Context, expr:Expr):ScriptedAction
   {
     switch (expr.expr)
     {
@@ -129,7 +153,7 @@ class Compiler
         return null;
 
       case EVars(vars):
-        var actions:Array<Context->Dynamic> = [];
+        var actions:Array<ScriptedAction> = [];
         for (v in vars)
         {
           stack.push(v.name);
@@ -151,7 +175,7 @@ class Compiler
             default:
               error('TODO', expr1.pos);
           }
-          var action2:Context->Dynamic = generateAction(context, expr2);
+          var action2:ScriptedAction = generateAction(context, expr2);
 
           switch (op)
           {
@@ -173,8 +197,8 @@ class Compiler
         }
         else
         {
-          var action1:Context->Dynamic = generateAction(context, expr1);
-          var action2:Context->Dynamic = generateAction(context, expr2);
+          var action1:ScriptedAction = generateAction(context, expr1);
+          var action2:ScriptedAction = generateAction(context, expr2);
 
           switch (op)
           {
@@ -249,7 +273,7 @@ class Compiler
         }
         else
         {
-          var action1:Context->Dynamic = generateAction(context, expr1);
+          var action1:ScriptedAction = generateAction(context, expr1);
           switch (op)
           {
             case '-': return (c) -> -action1(c);
@@ -263,20 +287,20 @@ class Compiler
         return generateAction(context, expr1);
 
       case EArray(expr1, expr2):
-        var action1:Context->Dynamic = generateAction(context, expr1);
-        var action2:Context->Dynamic = generateAction(context, expr2);
+        var action1:ScriptedAction = generateAction(context, expr1);
+        var action2:ScriptedAction = generateAction(context, expr2);
         return (c) -> action1(c)[action2(c)];
 
       case EArrayDecl(exprs):
-        var actions:Array<Context->Dynamic> = [for (expr1 in exprs) generateAction(context, expr1)];
+        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, expr1)];
         return (c) -> [for (action in actions) action(c)];
 
       case EObjectDecl(fields):
         return error('TODO', expr.pos);
 
       case ECall(expr1, args):
-        var action1:Context->Dynamic = generateAction(context, expr1);
-        var actionArgs:Array<Context->Dynamic> = [for (arg in args) generateAction(context, arg)];
+        var action1:ScriptedAction = generateAction(context, expr1);
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, arg)];
         return (c) -> {
           for (action in actionArgs)
             c.stack.push(action(c));
@@ -286,11 +310,11 @@ class Compiler
         }
 
       case ENew(path, args):
-        var actionArgs:Array<Context->Dynamic> = [for (arg in args) generateAction(context, arg)];
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, arg)];
         return error('TODO', expr.pos);
 
       case EFunction(args, expr1, name, ret):
-        var action1:Context->Dynamic = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, expr1);
         var argLength:Int = args.length;
         var fun = (c:Context) -> {
           var oldBaseIndex:Int = c.stack.baseIndex;
@@ -316,7 +340,7 @@ class Compiler
       case EBlock(exprs):
         if (exprs.length == 0) return (_) -> null;
         var oldStackLength:Int = stack.length;
-        var actions:Array<Context->Dynamic> = [];
+        var actions:Array<ScriptedAction> = [];
         for (expr1 in exprs)
           actions.push(generateAction(context, expr1));
         stack.resize(oldStackLength);
@@ -331,8 +355,8 @@ class Compiler
         }
 
       case EFor(name, it, expr1):
-        var actionIt:Context->Dynamic = generateAction(context, it);
-        var action1:Context->Dynamic = generateAction(context, expr1);
+        var actionIt:ScriptedAction = generateAction(context, it);
+        var action1:ScriptedAction = generateAction(context, expr1);
         stack.push(name);
         return (c) -> {
           c.stack.push(null);
@@ -351,9 +375,9 @@ class Compiler
         stack.pop();
 
       case EIf(cond, expr1, expr2):
-        var actionCond:Context->Dynamic = generateAction(context, cond);
-        var action1:Context->Dynamic = generateAction(context, expr1);
-        var action2:Context->Dynamic = generateAction(context, expr2);
+        var actionCond:ScriptedAction = generateAction(context, cond);
+        var action1:ScriptedAction = generateAction(context, expr1);
+        var action2:ScriptedAction = generateAction(context, expr2);
         return (c) -> {
           var oldLength:Int = c.stack.length;
           var r:Dynamic = null;
@@ -365,8 +389,8 @@ class Compiler
         }
 
       case EWhile(cond, expr1, doWhile):
-        var actionCond:Context->Dynamic = generateAction(context, cond);
-        var action1:Context->Dynamic = generateAction(context, expr1);
+        var actionCond:ScriptedAction = generateAction(context, cond);
+        var action1:ScriptedAction = generateAction(context, expr1);
         if (doWhile)
         {
           return (c) -> {
@@ -396,7 +420,7 @@ class Compiler
 
       case EReturn(expr1):
         if (expr1 == null) return (_) -> null;
-        var action:Context->Dynamic = generateAction(context, expr1);
+        var action:ScriptedAction = generateAction(context, expr1);
         return (c) -> action(c);
 
       case EBreak:
@@ -406,9 +430,9 @@ class Compiler
         return error('TODO', expr.pos);
 
       case ETernary(cond, eif, eelse):
-        var actionCond:Context->Dynamic = generateAction(context, cond);
-        var actionEIf:Context->Dynamic = generateAction(context, eif);
-        var actionEElse:Context->Dynamic = generateAction(context, eelse);
+        var actionCond:ScriptedAction = generateAction(context, cond);
+        var actionEIf:ScriptedAction = generateAction(context, eif);
+        var actionEElse:ScriptedAction = generateAction(context, eelse);
         return (c) -> actionCond(c) ? actionEIf(c) : actionEElse(c);
 
       case ECheckType(expr1, type):
@@ -695,6 +719,8 @@ class CompilerError extends haxe.Exception
     return '${pos.origin}:${minLine}: characters ${minChar}-${maxChar} : ${message}\n${source.split('\n')[minLine - 1]}\n${squigglyLine}';
   }
 }
+
+typedef ScriptedAction = Context->Dynamic;
 
 private enum ResolvedType
 {
