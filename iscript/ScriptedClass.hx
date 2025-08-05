@@ -7,15 +7,19 @@ class ScriptedClass
   var pack:Array<String>;
   var name:String;
 
-  var functions:Map<String, ScriptedAction>;
+  var functions:Map<String, ClassInstanceScriptedAction>;
   var variables:Map<String, Dynamic>;
 
-  public function new(pack:Array<String>, name:String, functions:Map<String, ScriptedAction>, variables:Map<String, Dynamic>)
+  public function new(context:Context, pack:Array<String>, name:String, functions:Map<String, ClassInstanceScriptedAction>,
+      variables:Map<String, Null<ClassInstanceScriptedAction>>)
   {
     this.pack = pack;
     this.name = name;
     this.functions = functions;
-    this.variables = variables;
+
+    this.variables = new Map<String, Dynamic>();
+    for (k => a in variables)
+      this.variables.set(k, a != null ? a(context, this) : null);
   }
 
   public function get(context:Context, field:String):Dynamic
@@ -32,7 +36,7 @@ class ScriptedClass
   // function arguments have to be pushed to the stack before calling this
   public function call(context:Context, field:String):Dynamic
   {
-    return functions.get(field)(context);
+    return functions.get(field)(context, this);
   }
 }
 
@@ -42,27 +46,24 @@ class ScriptedClassInfo
   var pack:Array<String>;
   var name:String;
 
-  var memberFunctions:Map<String, ScriptedAction>;
-  var memberVariables:Map<String, Null<ScriptedAction>>;
+  var memberFunctions:Map<String, ClassInstanceScriptedAction>;
+  var memberVariables:Map<String, Null<ClassInstanceScriptedAction>>;
 
   var staticFunctions:Map<String, ScriptedAction>;
-  var staticVariables:Map<String, Null<ScriptedAction>>;
+  var staticVariables:Map<String, Dynamic>;
 
   public function new(pack:Array<String>, name:String)
   {
     this.pack = pack;
     this.name = name;
-    this.memberFunctions = new Map<String, ScriptedAction>();
-    this.memberVariables = new Map<String, Null<ScriptedAction>>();
+    this.memberFunctions = new Map<String, ClassInstanceScriptedAction>();
+    this.memberVariables = new Map<String, Null<ClassInstanceScriptedAction>>();
     this.staticFunctions = new Map<String, ScriptedAction>();
-    this.staticVariables = new Map<String, Null<ScriptedAction>>();
+    this.staticVariables = new Map<String, Dynamic>();
   }
 
   public function createInstance(context:Context):ScriptedClass
   {
-    var variables:Map<String, Dynamic> = new Map<String, Dynamic>();
-    for (k => a in memberVariables)
-      variables.set(k, a(context));
-    return new ScriptedClass(pack, name, memberFunctions.copy(), memberVariables);
+    return new ScriptedClass(context, pack, name, memberFunctions, memberVariables);
   }
 }

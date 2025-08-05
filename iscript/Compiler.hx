@@ -15,6 +15,7 @@ class Compiler
 
   var stack:Array<String>;
   var baseIndex:Int;
+  var allowInstanceAccess:Bool;
 
   public function new()
   {
@@ -23,6 +24,7 @@ class Compiler
     this.moduleImports = new Map<Module, ModuleImport>();
     this.stack = [];
     this.baseIndex = 0;
+    this.allowInstanceAccess = true;
   }
 
   public function compile(modules:Array<Module>):Context
@@ -32,6 +34,7 @@ class Compiler
     moduleImports.clear();
     stack = [];
     baseIndex = 0;
+    allowInstanceAccess = true;
 
     registerScriptedTypes();
     validateModules();
@@ -62,38 +65,75 @@ class Compiler
                   stack = [];
                   baseIndex = 0;
 
-                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, module, expr) : null;
+                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, module, cls, expr) : null;
 
                   if (field.access.contains(AStatic))
                   {
-                    classInfo.staticVariables.set(field.name, action);
+                    var staticAction:Null<ScriptedAction> = null;
+                    if (action != null)
+                    {
+                      staticAction = (context) -> {
+                        var oldBaseIndex:Int = context.stack.baseIndex;
+                        var oldLength:Int = context.stack.length;
+                        context.stack.baseIndex = context.stack.length;
+                        var result:Dynamic = action(context);
+                        context.stack.restore(oldBaseIndex, oldLength);
+                        return result;
+                      }
+                    }
+
+                    classInfo.staticVariables.set(field.name, staticAction != null ? staticAction(context) : null);
                   }
                   else
                   {
-                    classInfo.memberVariables.set(field.name, action);
+                    var instanceAction:Null<ClassInstanceScriptedAction> = null;
+                    if (instanceAction != null)
+                    {
+                      instanceAction = (context, cls) -> {
+                        context.proxies.add(cls);
+                        var oldBaseIndex:Int = context.stack.baseIndex;
+                        var oldLength:Int = context.stack.length;
+                        context.stack.baseIndex = context.stack.length;
+                        var result:Dynamic = action(context);
+                        context.stack.restore(oldBaseIndex, oldLength);
+                        context.proxies.pop();
+                        return result;
+                      }
+                    }
+                    classInfo.memberVariables.set(field.name, instanceAction);
                   }
 
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
                   baseIndex = 0;
 
-                  var action = generateAction(context, module, expr);
-
-                  var fun:ScriptedAction = (c) -> {
-                    var oldBaseIndex:Int = c.stack.baseIndex;
-                    var oldLength:Int = c.stack.length;
-                    var r:Dynamic = action(c);
-                    c.stack.restore(oldBaseIndex, oldLength);
-                    return r;
-                  }
+                  var action = generateAction(context, module, cls, expr);
 
                   if (field.access.contains(AStatic))
                   {
-                    classInfo.staticFunctions.set(field.name, fun);
+                    var staticAction:ScriptedAction = (context) -> {
+                      var oldBaseIndex:Int = context.stack.baseIndex;
+                      var oldLength:Int = context.stack.length;
+                      var result:Dynamic = action(context);
+                      context.stack.restore(oldBaseIndex, oldLength);
+                      return result;
+                    }
+
+                    classInfo.staticFunctions.set(field.name, staticAction);
                   }
                   else
                   {
-                    classInfo.memberFunctions.set(field.name, fun);
+                    var instanceAction:ClassInstanceScriptedAction = (context, cls) -> {
+                      context.proxies.add(cls);
+                      var oldBaseIndex:Int = context.stack.baseIndex;
+                      var oldLength:Int = context.stack.length;
+                      var result:Dynamic = action(context);
+                      context.stack.restore(oldBaseIndex, oldLength);
+                      context.proxies.pop();
+                      return result;
+                    }
+
+                    classInfo.memberFunctions.set(field.name, instanceAction);
                   }
               }
             }
@@ -108,7 +148,7 @@ class Compiler
     return context;
   }
 
-  function generateAction(context:Context, module:Module, expr:Expr):ScriptedAction
+  function generateAction(context:Context, module:Module, cls:ClassType, expr:Expr):ScriptedAction
   {
     switch (expr.expr)
     {
@@ -133,20 +173,32 @@ class Compiler
 
       case EIdent(name):
         var index:Int = stack.lastIndexOf(name);
-        if (index == -1)
+        if (index < baseIndex)
         {
-          return error('Unknown identifier ${name}', expr.pos, module);
+          if (allowInstanceAccess && classHasField(cls, name, false))
+          {
+            return (context) -> context.curProxy.get(context, name);
+          }
+          else if (classHasField(cls, name, true))
+          {
+            var path:String = getClassPath(cls);
+            return (context) -> context.scriptedClassInfos.get(path).staticVariables.get(name);
+          }
+          if (index == -1)
+          {
+            return error('Unknown identifier ${name}', expr.pos, module);
+          }
+          else
+          {
+            return error('${name} does not exist in this scope', expr.pos, module);
+          }
         }
-        else if (index < baseIndex)
-        {
-          return error('${name} does not exist in this scope', expr.pos, module);
-        }
-        return (c) -> c.stack.get(index);
+        return (context) -> context.stack.get(index);
 
       case EField(expr1, field, isSafe):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        return (c) -> {
-          var object:Dynamic = action1(c);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        return (context) -> {
+          var object:Dynamic = action1(context);
           if (object == null)
           {
             if (isSafe) return null;
@@ -158,21 +210,21 @@ class Compiler
 
       case EVars(vars):
         var actions:Array<ScriptedAction> = [];
-        for (v in vars)
+        for (var1 in vars)
         {
-          stack.push(v.name);
-          actions.push(v.expr != null ? generateAction(context, module, v.expr) : (_) -> null);
+          stack.push(var1.name);
+          actions.push(var1.expr != null ? generateAction(context, module, cls, var1.expr) : (_) -> null);
         }
-        return (c) -> {
+        return (context) -> {
           for (action in actions)
-            c.stack.push(action(c));
+            context.stack.push(action(context));
           return null;
         };
 
       case EBinop(op, expr1, expr2):
         if (op.endsWith('=') && op != '==' && op != '!=')
         {
-          var action2:ScriptedAction = generateAction(context, module, expr2);
+          var action2:ScriptedAction = generateAction(context, module, cls, expr2);
 
           switch (expr1.expr)
           {
@@ -181,44 +233,44 @@ class Compiler
 
               switch (op)
               {
-                case '=': return (c) -> c.stack.set(assignee, action2(c));
-                case '+=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) + action2(c));
-                case '-=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) - action2(c));
-                case '*=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) * action2(c));
-                case '/=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) / action2(c));
-                case '&=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) & action2(c));
-                case '|=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) | action2(c));
-                case '^=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ^ action2(c));
-                case '%=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) % action2(c));
-                case '??=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ?? action2(c));
-                case '>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >> action2(c));
-                case '<<=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) << action2(c));
-                case '>>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >>> action2(c));
+                case '=': return (context) -> context.stack.set(assignee, action2(context));
+                case '+=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) + action2(context));
+                case '-=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) - action2(context));
+                case '*=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) * action2(context));
+                case '/=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) / action2(context));
+                case '&=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) & action2(context));
+                case '|=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) | action2(context));
+                case '^=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) ^ action2(context));
+                case '%=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) % action2(context));
+                case '??=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) ?? action2(context));
+                case '>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >> action2(context));
+                case '<<=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) << action2(context));
+                case '>>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >>> action2(context));
                 default: throw 'wtf?';
               }
 
             case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(context, module, expr2);
+              var assigneeAction:ScriptedAction = generateAction(context, module, cls, expr2);
               var valueAction:(Context, Dynamic) -> Dynamic = switch (op)
               {
-                case '=': (c, _) -> action2(c);
-                case '+=': (c, v) -> v + action2(c);
-                case '-=': (c, v) -> v - action2(c);
-                case '*=': (c, v) -> v * action2(c);
-                case '/=': (c, v) -> v / action2(c);
-                case '&=': (c, v) -> v & action2(c);
-                case '|=': (c, v) -> v | action2(c);
-                case '^=': (c, v) -> v ^ action2(c);
-                case '%=': (c, v) -> v % action2(c);
-                case '??=': (c, v) -> v ?? action2(c);
-                case '>>=': (c, v) -> v >> action2(c);
-                case '<<=': (c, v) -> v << action2(c);
-                case '>>>=': (c, v) -> v >>> action2(c);
+                case '=': (context, _) -> action2(context);
+                case '+=': (context, value) -> value + action2(context);
+                case '-=': (context, value) -> value - action2(context);
+                case '*=': (context, value) -> value * action2(context);
+                case '/=': (context, value) -> value / action2(context);
+                case '&=': (context, value) -> value & action2(context);
+                case '|=': (context, value) -> value | action2(context);
+                case '^=': (context, value) -> value ^ action2(context);
+                case '%=': (context, value) -> value % action2(context);
+                case '??=': (context, value) -> value ?? action2(context);
+                case '>>=': (context, value) -> value >> action2(context);
+                case '<<=': (context, value) -> value << action2(context);
+                case '>>>=': (context, value) -> value >>> action2(context);
                 default: throw 'wtf?';
               }
-              return (c) -> {
-                var object:Dynamic = assigneeAction(c);
-                var value:Dynamic = valueAction(c, Reflect.getProperty(object, field));
+              return (context) -> {
+                var object:Dynamic = assigneeAction(context);
+                var value:Dynamic = valueAction(context, Reflect.getProperty(object, field));
                 Reflect.setProperty(object, field, value);
                 return value;
               };
@@ -229,33 +281,33 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, module, expr1);
-          var action2:ScriptedAction = generateAction(context, module, expr2);
+          var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+          var action2:ScriptedAction = generateAction(context, module, cls, expr2);
 
           switch (op)
           {
-            case '+': return (c) -> action1(c) + action2(c);
-            case '-': return (c) -> action1(c) - action2(c);
-            case '*': return (c) -> action1(c) * action2(c);
-            case '/': return (c) -> action1(c) / action2(c);
-            case '<': return (c) -> action1(c) < action2(c);
-            case '>': return (c) -> action1(c) > action2(c);
-            case '&': return (c) -> action1(c) & action2(c);
-            case '|': return (c) -> action1(c) | action2(c);
-            case '^': return (c) -> action1(c) ^ action2(c);
-            case '%': return (c) -> action1(c) % action2(c);
-            case '>=': return (c) -> action1(c) >= action2(c);
-            case '<=': return (c) -> action1(c) <= action2(c);
-            case '==': return (c) -> action1(c) == action2(c);
-            case '!=': return (c) -> action1(c) != action2(c);
-            case '&&': return (c) -> action1(c) && action2(c);
-            case '||': return (c) -> action1(c) || action2(c);
-            case '??': return (c) -> action1(c) ?? action2(c);
-            case '<<': return (c) -> action1(c) << action2(c);
-            case '>>': return (c) -> action1(c) >> action2(c);
-            case '>>>': return (c) -> action1(c) >>> action2(c);
-            case '...': return (c) -> action1(c)...action2(c);
-            case 'is': return (c) -> Std.isOfType(action1(c), action2(c));
+            case '+': return (context) -> action1(context) + action2(context);
+            case '-': return (context) -> action1(context) - action2(context);
+            case '*': return (context) -> action1(context) * action2(context);
+            case '/': return (context) -> action1(context) / action2(context);
+            case '<': return (context) -> action1(context) < action2(context);
+            case '>': return (context) -> action1(context) > action2(context);
+            case '&': return (context) -> action1(context) & action2(context);
+            case '|': return (context) -> action1(context) | action2(context);
+            case '^': return (context) -> action1(context) ^ action2(context);
+            case '%': return (context) -> action1(context) % action2(context);
+            case '>=': return (context) -> action1(context) >= action2(context);
+            case '<=': return (context) -> action1(context) <= action2(context);
+            case '==': return (context) -> action1(context) == action2(context);
+            case '!=': return (context) -> action1(context) != action2(context);
+            case '&&': return (context) -> action1(context) && action2(context);
+            case '||': return (context) -> action1(context) || action2(context);
+            case '??': return (context) -> action1(context) ?? action2(context);
+            case '<<': return (context) -> action1(context) << action2(context);
+            case '>>': return (context) -> action1(context) >> action2(context);
+            case '>>>': return (context) -> action1(context) >>> action2(context);
+            case '...': return (context) -> action1(context)...action2(context);
+            case 'is': return (context) -> Std.isOfType(action1(context), action2(context));
             default: throw 'wtf?';
           }
         }
@@ -269,35 +321,35 @@ class Compiler
               var assignee:Int = stack.lastIndexOf(name);
               var valueAction:Dynamic->Dynamic = switch (op)
               {
-                case '++': (v) -> v + 1;
-                case '--': (v) -> v - 1;
+                case '++': (value) -> value + 1;
+                case '--': (value) -> value - 1;
                 default: throw 'wtf?';
               }
               if (postfix)
               {
-                return (c) -> {
-                  var value:Dynamic = c.stack.get(assignee);
-                  c.stack.set(assignee, valueAction(value));
+                return (context) -> {
+                  var value:Dynamic = context.stack.get(assignee);
+                  context.stack.set(assignee, valueAction(value));
                   return value;
                 }
               }
               else
               {
-                return (c) -> c.stack.set(assignee, valueAction(c.stack.get(assignee)));
+                return (context) -> context.stack.set(assignee, valueAction(context.stack.get(assignee)));
               }
 
             case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(context, module, expr2);
+              var assigneeAction:ScriptedAction = generateAction(context, module, cls, expr2);
               var valueAction:Dynamic->Dynamic = switch (op)
               {
-                case '++': (v) -> v + 1;
-                case '--': (v) -> v - 1;
+                case '++': (value) -> value + 1;
+                case '--': (value) -> value - 1;
                 default: throw 'wtf?';
               }
               if (postfix)
               {
-                return (c) -> {
-                  var object:Dynamic = assigneeAction(c);
+                return (context) -> {
+                  var object:Dynamic = assigneeAction(context);
                   var value:Dynamic = Reflect.getProperty(object, field);
                   Reflect.setProperty(object, field, valueAction(value));
                   return value;
@@ -305,8 +357,8 @@ class Compiler
               }
               else
               {
-                return (c) -> {
-                  var object:Dynamic = assigneeAction(c);
+                return (context) -> {
+                  var object:Dynamic = assigneeAction(context);
                   var value:Dynamic = valueAction(Reflect.getProperty(object, field));
                   Reflect.setProperty(object, field, value);
                   return value;
@@ -319,27 +371,27 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, module, expr1);
+          var action1:ScriptedAction = generateAction(context, module, cls, expr1);
           switch (op)
           {
-            case '-': return (c) -> -action1(c);
-            case '~': return (c) -> ~action1(c);
-            case '!': return (c) -> !action1(c);
+            case '-': return (context) -> -action1(context);
+            case '~': return (context) -> ~action1(context);
+            case '!': return (context) -> !action1(context);
             default: throw 'wtf?';
           }
         }
 
       case EParent(expr1):
-        return generateAction(context, module, expr1);
+        return generateAction(context, module, cls, expr1);
 
       case EArray(expr1, expr2):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        var action2:ScriptedAction = generateAction(context, module, expr2);
-        return (c) -> action1(c)[action2(c)];
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action2:ScriptedAction = generateAction(context, module, cls, expr2);
+        return (context) -> action1(context)[action2(context)];
 
       case EArrayDecl(exprs):
-        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, module, expr1)];
-        return (c) -> [for (action in actions) action(c)];
+        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, module, cls, expr1)];
+        return (context) -> [for (action in actions) action(context)];
 
       case EObjectDecl(fields):
         var names:Array<String> = [];
@@ -347,60 +399,61 @@ class Compiler
         for (field in fields)
         {
           names.push(field.name);
-          actions.push(generateAction(context, module, field.expr));
+          actions.push(generateAction(context, module, cls, field.expr));
         }
-        return (c) -> {
+        return (context) -> {
           var object:Dynamic = {};
           for (i in 0...actions.length)
-            Reflect.setField(object, names[i], actions[i](c));
+            Reflect.setField(object, names[i], actions[i](context));
           return object;
         }
 
       case ECall(expr1, args):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, arg)];
-        return (c) -> {
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, cls, arg)];
+        return (context) -> {
           for (action in actionArgs)
-            c.stack.push(action(c));
-          var r:Dynamic = action1(c)(c);
-          c.stack.restore(c.stack.baseIndex, c.stack.length - actionArgs.length);
-          return r;
+            context.stack.push(action(context));
+          var result:Dynamic = action1(context)(context);
+          return result;
         }
 
       case ENew(path, args):
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, arg)];
-        return (c) -> {
-          var oldLength:Int = c.stack.length;
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, cls, arg)];
+        return (context) -> {
+          var oldLength:Int = context.stack.length;
           for (action in actionArgs)
-            c.stack.push(action(c));
-          var r:Dynamic = null;
-          c.stack.restore(c.stack.baseIndex, oldLength);
-          return r;
+            context.stack.push(action(context));
+          var result:Dynamic = null;
+          context.stack.restore(context.stack.baseIndex, oldLength);
+          return result;
         }
 
       case EFunction(args, expr1, name, ret):
+        allowInstanceAccess = false;
         var oldStackBaseIndex:Int = baseIndex;
         var oldStackLength:Int = stack.length;
         baseIndex = stack.length;
         for (arg in args)
           stack.push(arg.name);
-        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         stack.resize(oldStackLength);
         baseIndex = oldStackBaseIndex;
+        allowInstanceAccess = true;
         var argLength:Int = args.length;
-        var fun = (c:Context) -> {
-          var oldBaseIndex:Int = c.stack.baseIndex;
-          var oldLength:Int = c.stack.length;
-          c.stack.baseIndex = c.stack.length - argLength;
-          var r:Dynamic = action1(c);
-          c.stack.restore(oldBaseIndex, oldLength);
-          return r;
+        var fun = (context:Context) -> {
+          var oldBaseIndex:Int = context.stack.baseIndex;
+          var oldLength:Int = context.stack.length;
+          context.stack.baseIndex = context.stack.length - argLength;
+          var result:Dynamic = action1(context);
+          context.stack.restore(oldBaseIndex, oldLength);
+          return result;
         }
         if (name != null)
         {
           stack.push(name);
-          return (c) -> {
-            c.stack.push(fun);
+          return (context) -> {
+            context.stack.push(fun);
             return fun;
           }
         }
@@ -414,79 +467,116 @@ class Compiler
         var oldStackLength:Int = stack.length;
         var actions:Array<ScriptedAction> = [];
         for (expr1 in exprs)
-          actions.push(generateAction(context, module, expr1));
+          actions.push(generateAction(context, module, cls, expr1));
         stack.resize(oldStackLength);
-        return (c) -> {
-          var oldBaseIndex:Int = c.stack.baseIndex;
-          var oldLength:Int = c.stack.length;
+        return (context) -> {
+          var oldBaseIndex:Int = context.stack.baseIndex;
+          var oldLength:Int = context.stack.length;
           for (i in 0...actions.length - 1)
-            actions[i](c);
-          var r:Dynamic = actions[actions.length - 1](c);
-          c.stack.restore(oldBaseIndex, oldLength);
-          return r;
+          {
+            actions[i](context);
+            if (context.breakLoop || context.continueLoop)
+            {
+              context.stack.restore(oldBaseIndex, oldLength);
+              return null;
+            }
+          }
+          var result:Dynamic = actions[actions.length - 1](context);
+          context.stack.restore(oldBaseIndex, oldLength);
+          return result;
         }
 
       case EFor(name, it, expr1):
-        var actionIt:ScriptedAction = generateAction(context, module, it);
-        var action1:ScriptedAction = generateAction(context, module, expr1);
         stack.push(name);
-        return (c) -> {
-          c.stack.push(null);
-          var iterator:Dynamic = actionIt(c);
+        var actionIt:ScriptedAction = generateAction(context, module, cls, it);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        stack.pop();
+        return (context) -> {
+          context.stack.push(null);
+          var iterator:Dynamic = actionIt(context);
           if (iterator.iterator != null) iterator = iterator.iterator();
           for (value in (iterator : Iterator<Dynamic>))
           {
-            var oldLength:Int = c.stack.length;
-            c.stack.set(c.stack.length - 1, value);
-            action1(c);
-            c.stack.restore(c.stack.baseIndex, oldLength);
+            var oldLength:Int = context.stack.length;
+            context.stack.set(context.stack.length - 1, value);
+            action1(context);
+            context.stack.restore(context.stack.baseIndex, oldLength);
+            if (context.breakLoop)
+            {
+              context.breakLoop = false;
+              break;
+            }
+            else if (context.continueLoop)
+            {
+              context.continueLoop = false;
+              continue;
+            }
           }
-          c.stack.pop();
+          context.stack.pop();
           return null;
         }
-        stack.pop();
 
       case EIf(cond, expr1, expr2):
-        var actionCond:ScriptedAction = generateAction(context, module, cond);
+        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
         var oldStackLength:Int = stack.length;
-        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         stack.resize(oldStackLength);
-        var action2:ScriptedAction = generateAction(context, module, expr2);
+        var action2:ScriptedAction = generateAction(context, module, cls, expr2);
         stack.resize(oldStackLength);
-        return (c) -> {
-          var oldLength:Int = c.stack.length;
-          var r:Dynamic = null;
-          if (actionCond(c)) r = action1(c)
+        return (context) -> {
+          var oldLength:Int = context.stack.length;
+          var result:Dynamic = null;
+          if (actionCond(context)) result = action1(context)
           else
-            r = action2(c);
-          c.stack.restore(c.stack.baseIndex, oldLength);
-          return r;
+            result = action2(context);
+          context.stack.restore(context.stack.baseIndex, oldLength);
+          return result;
         }
 
       case EWhile(cond, expr1, doWhile):
-        var actionCond:ScriptedAction = generateAction(context, module, cond);
-        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         if (doWhile)
         {
-          return (c) -> {
+          return (context) -> {
             do
             {
-              var oldLength:Int = c.stack.length;
-              action1(c);
-              c.stack.restore(c.stack.baseIndex, oldLength);
+              var oldLength:Int = context.stack.length;
+              action1(context);
+              context.stack.restore(context.stack.baseIndex, oldLength);
+              if (context.breakLoop)
+              {
+                context.breakLoop = false;
+                return null;
+              }
+              else if (context.continueLoop)
+              {
+                context.continueLoop = false;
+                continue;
+              }
             }
-            while (actionCond(c));
+            while (actionCond(context));
             return null;
           }
         }
         else
         {
-          return (c) -> {
-            while (actionCond(c))
+          return (context) -> {
+            while (actionCond(context))
             {
-              var oldLength:Int = c.stack.length;
-              action1(c);
-              c.stack.restore(c.stack.baseIndex, oldLength);
+              var oldLength:Int = context.stack.length;
+              action1(context);
+              context.stack.restore(context.stack.baseIndex, oldLength);
+              if (context.breakLoop)
+              {
+                context.breakLoop = false;
+                return null;
+              }
+              else if (context.continueLoop)
+              {
+                context.continueLoop = false;
+                continue;
+              }
             }
             return null;
           }
@@ -497,53 +587,59 @@ class Compiler
 
       case ETry(expr1, name, catchExpr, type):
         var oldStackLength:Int = stack.length;
-        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         stack.resize(oldStackLength);
         stack.push(name);
-        var actionCatch:ScriptedAction = generateAction(context, module, catchExpr);
+        var actionCatch:ScriptedAction = generateAction(context, module, cls, catchExpr);
         stack.pop();
-        return (c) -> {
+        return (context) -> {
           try
           {
-            return action1(c);
+            return action1(context);
           }
           catch (e:Dynamic)
           {
-            c.stack.push(e);
-            var r:Dynamic = actionCatch(c);
-            c.stack.pop();
-            return r;
+            context.stack.push(e);
+            var result:Dynamic = actionCatch(context);
+            context.stack.pop();
+            return result;
           }
-        };
+        }
 
       case EThrow(expr1):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        return (c) -> throw action1(c);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        return (context) -> throw action1(context);
 
       case EReturn(expr1):
         if (expr1 == null) return (_) -> null;
-        var action:ScriptedAction = generateAction(context, module, expr1);
-        return (c) -> action(c);
+        var action:ScriptedAction = generateAction(context, module, cls, expr1);
+        return (context) -> action(context);
 
       case EBreak:
-        return error('TODO', expr.pos, module);
+        return (context) -> {
+          context.breakLoop = true;
+          return null;
+        }
 
       case EContinue:
-        return error('TODO', expr.pos, module);
+        return (context) -> {
+          context.continueLoop = true;
+          return null;
+        }
 
       case ETernary(cond, eif, eelse):
-        var actionCond:ScriptedAction = generateAction(context, module, cond);
-        var actionEIf:ScriptedAction = generateAction(context, module, eif);
-        var actionEElse:ScriptedAction = generateAction(context, module, eelse);
-        return (c) -> actionCond(c) ? actionEIf(c) : actionEElse(c);
+        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
+        var actionEIf:ScriptedAction = generateAction(context, module, cls, eif);
+        var actionEElse:ScriptedAction = generateAction(context, module, cls, eelse);
+        return (context) -> actionCond(context) ? actionEIf(context) : actionEElse(context);
 
       case ECheckType(expr1, type):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        return (c) -> action1(c);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        return (context) -> action1(context);
 
       case EMeta(name, args, expr1):
-        var action1:ScriptedAction = generateAction(context, module, expr1);
-        return (c) -> action1(c);
+        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        return (context) -> action1(context);
     }
   }
 
@@ -718,24 +814,31 @@ class Compiler
     return null;
   }
 
+  function classHasField(cls:ClassType, name:String, isStatic:Bool):Bool
+  {
+    for (field in (isStatic ? cls.statics : cls.members))
+      if (field.name == name) return true;
+    return false;
+  }
+
   function getPath(pack:Array<String>, name:String):String
   {
     return '${pack.join('.')}${pack.length > 0 ? '.' : ''}${name}';
   }
 
-  function getClassPath(type:ClassType):String
+  function getClassPath(cls:ClassType):String
   {
-    return '${type.pack.join('.')}${type.pack.length > 0 ? '.' : ''}${type.name}';
+    return '${cls.pack.join('.')}${cls.pack.length > 0 ? '.' : ''}${cls.name}';
   }
 
-  function getEnumPath(type:EnumType):String
+  function getEnumPath(enm:EnumType):String
   {
-    return '${type.pack.join('.')}${type.pack.length > 0 ? '.' : ''}${type.name}';
+    return '${enm.pack.join('.')}${enm.pack.length > 0 ? '.' : ''}${enm.name}';
   }
 
-  function getTypedefPath(type:TypedefType):String
+  function getTypedefPath(def:TypedefType):String
   {
-    return '${type.pack.join('.')}${type.pack.length > 0 ? '.' : ''}${type.name}';
+    return '${def.pack.join('.')}${def.pack.length > 0 ? '.' : ''}${def.name}';
   }
 
   function error(message:String, pos:Position, module:Module):Dynamic
@@ -789,6 +892,7 @@ class CompilerError extends haxe.Exception
 }
 
 typedef ScriptedAction = Context->Dynamic;
+typedef ClassInstanceScriptedAction = Context->ScriptedClass->Dynamic;
 
 typedef ModuleImport =
 {

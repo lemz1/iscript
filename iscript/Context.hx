@@ -10,6 +10,8 @@ class Context
   var proxies:GenericStack<ScriptedClass>;
   var scriptedClassInfos:Map<String, ScriptedClassInfo>;
 
+  var breakLoop:Bool;
+  var continueLoop:Bool;
   var curProxy(get, never):Null<ScriptedClass>;
 
   public function new()
@@ -17,6 +19,8 @@ class Context
     this.stack = new Stack();
     this.proxies = new GenericStack<ScriptedClass>();
     this.scriptedClassInfos = new Map<String, ScriptedClassInfo>();
+    this.breakLoop = false;
+    this.continueLoop = false;
   }
 
   public function createInstance(path:String):ScriptedClass
