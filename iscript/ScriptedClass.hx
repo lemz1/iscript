@@ -37,7 +37,7 @@ class ScriptedClass
 }
 
 @:allow(iscript.Compiler)
-class ScriptedClassDecl
+class ScriptedClassInfo
 {
   var pack:Array<String>;
   var name:String;
@@ -63,6 +63,6 @@ class ScriptedClassDecl
     var variables:Map<String, Dynamic> = new Map<String, Dynamic>();
     for (k => a in memberVariables)
       variables.set(k, a(context));
-    return new ScriptedClass(pack, name, memberFunctions, memberVariables);
+    return new ScriptedClass(pack, name, memberFunctions.copy(), memberVariables);
   }
 }

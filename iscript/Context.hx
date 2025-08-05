@@ -8,7 +8,7 @@ class Context
 {
   var stack:Stack;
   var proxies:GenericStack<ScriptedClass>;
-  var scriptedClassDecls:Map<String, ScriptedClassDecl>;
+  var scriptedClassInfos:Map<String, ScriptedClassInfo>;
 
   var curProxy(get, never):Null<ScriptedClass>;
 
@@ -16,12 +16,12 @@ class Context
   {
     this.stack = new Stack();
     this.proxies = new GenericStack<ScriptedClass>();
-    this.scriptedClassDecls = new Map<String, ScriptedClassDecl>();
+    this.scriptedClassInfos = new Map<String, ScriptedClassInfo>();
   }
 
   public function createInstance(path:String):ScriptedClass
   {
-    return scriptedClassDecls.get(path).createInstance(this);
+    return scriptedClassInfos.get(path).createInstance(this);
   }
 
   function get_curProxy():Null<ScriptedClass>

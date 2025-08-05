@@ -11,17 +11,8 @@ class Compiler
   var modules:Array<Module>;
   var scriptedTypes:Map<String, ModuleType>;
 
-  var moduleImports:Map<Module,
-    {
-      imports:Map<String, String>,
-      starImports:Array<String>
-    }>;
+  var moduleImports:Map<Module, ModuleImport>;
 
-  var curModule:Module;
-  var curImports(get, never):Map<String, String>;
-  var curStarImports(get, never):Array<String>;
-
-  var expectedReturnType:ComplexType;
   var stack:Array<String>;
   var baseIndex:Int;
 
@@ -29,13 +20,7 @@ class Compiler
   {
     this.modules = [];
     this.scriptedTypes = new Map<String, ModuleType>();
-    this.moduleImports = new Map<Module,
-      {
-        imports:Map<String, String>,
-        starImports:Array<String>
-      }>();
-    this.curModule = null;
-    this.expectedReturnType = makeComplexType('Void');
+    this.moduleImports = new Map<Module, ModuleImport>();
     this.stack = [];
     this.baseIndex = 0;
   }
@@ -45,8 +30,6 @@ class Compiler
     this.modules = modules;
     scriptedTypes.clear();
     moduleImports.clear();
-    curModule = null;
-    expectedReturnType = makeComplexType('Void');
     stack = [];
     baseIndex = 0;
 
@@ -64,14 +47,12 @@ class Compiler
 
     for (module in modules)
     {
-      curModule = module;
-
       for (type in module.types)
       {
         switch (type.type)
         {
           case MTClass(cls):
-            var decl:ScriptedClassDecl = new ScriptedClassDecl(cls.pack, cls.name);
+            var classInfo:ScriptedClassInfo = new ScriptedClassInfo(cls.pack, cls.name);
 
             for (field in cls.members.concat(cls.statics))
             {
@@ -81,22 +62,22 @@ class Compiler
                   stack = [];
                   baseIndex = 0;
 
-                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, expr) : null;
+                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, module, expr) : null;
 
                   if (field.access.contains(AStatic))
                   {
-                    decl.staticVariables.set(field.name, action);
+                    classInfo.staticVariables.set(field.name, action);
                   }
                   else
                   {
-                    decl.memberVariables.set(field.name, action);
+                    classInfo.memberVariables.set(field.name, action);
                   }
 
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
                   baseIndex = 0;
 
-                  var action = generateAction(context, expr);
+                  var action = generateAction(context, module, expr);
 
                   var fun:ScriptedAction = (c) -> {
                     var oldBaseIndex:Int = c.stack.baseIndex;
@@ -108,16 +89,16 @@ class Compiler
 
                   if (field.access.contains(AStatic))
                   {
-                    decl.staticFunctions.set(field.name, fun);
+                    classInfo.staticFunctions.set(field.name, fun);
                   }
                   else
                   {
-                    decl.memberFunctions.set(field.name, fun);
+                    classInfo.memberFunctions.set(field.name, fun);
                   }
               }
             }
 
-            context.scriptedClassDecls.set(getClassPath(cls), decl);
+            context.scriptedClassInfos.set(getClassPath(cls), classInfo);
 
           default:
         }
@@ -127,7 +108,7 @@ class Compiler
     return context;
   }
 
-  function generateAction(context:Context, expr:Expr):ScriptedAction
+  function generateAction(context:Context, module:Module, expr:Expr):ScriptedAction
   {
     switch (expr.expr)
     {
@@ -152,21 +133,25 @@ class Compiler
 
       case EIdent(name):
         var index:Int = stack.lastIndexOf(name);
-        if (index < baseIndex)
+        if (index == -1)
         {
-          return error('Unknown identifier ${name}', expr.pos);
+          return error('Unknown identifier ${name}', expr.pos, module);
+        }
+        else if (index < baseIndex)
+        {
+          return error('${name} does not exist in this scope', expr.pos, module);
         }
         return (c) -> c.stack.get(index);
 
       case EField(expr1, field, isSafe):
-        return error('Field access not implemented yet', expr.pos);
+        return error('Field access not implemented yet', expr.pos, module);
 
       case EVars(vars):
         var actions:Array<ScriptedAction> = [];
         for (v in vars)
         {
           stack.push(v.name);
-          actions.push(v.expr != null ? generateAction(context, v.expr) : (_) -> null);
+          actions.push(v.expr != null ? generateAction(context, module, v.expr) : (_) -> null);
         }
         return (c) -> {
           for (action in actions)
@@ -182,9 +167,9 @@ class Compiler
             case EIdent(name):
               stack.lastIndexOf(name);
             default:
-              error('TODO', expr1.pos);
+              error('TODO', expr1.pos, module);
           }
-          var action2:ScriptedAction = generateAction(context, expr2);
+          var action2:ScriptedAction = generateAction(context, module, expr2);
 
           switch (op)
           {
@@ -206,8 +191,8 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, expr1);
-          var action2:ScriptedAction = generateAction(context, expr2);
+          var action1:ScriptedAction = generateAction(context, module, expr1);
+          var action2:ScriptedAction = generateAction(context, module, expr2);
 
           switch (op)
           {
@@ -245,7 +230,7 @@ class Compiler
             case EIdent(name):
               stack.lastIndexOf(name);
             default:
-              error('TODO', expr1.pos);
+              error('TODO', expr1.pos, module);
           }
           switch (op)
           {
@@ -282,7 +267,7 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, expr1);
+          var action1:ScriptedAction = generateAction(context, module, expr1);
           switch (op)
           {
             case '-': return (c) -> -action1(c);
@@ -293,15 +278,15 @@ class Compiler
         }
 
       case EParent(expr1):
-        return generateAction(context, expr1);
+        return generateAction(context, module, expr1);
 
       case EArray(expr1, expr2):
-        var action1:ScriptedAction = generateAction(context, expr1);
-        var action2:ScriptedAction = generateAction(context, expr2);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var action2:ScriptedAction = generateAction(context, module, expr2);
         return (c) -> action1(c)[action2(c)];
 
       case EArrayDecl(exprs):
-        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, expr1)];
+        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, module, expr1)];
         return (c) -> [for (action in actions) action(c)];
 
       case EObjectDecl(fields):
@@ -310,7 +295,7 @@ class Compiler
         for (field in fields)
         {
           names.push(field.name);
-          actions.push(generateAction(context, field.expr));
+          actions.push(generateAction(context, module, field.expr));
         }
         return (c) -> {
           var object:Dynamic = {};
@@ -320,8 +305,8 @@ class Compiler
         }
 
       case ECall(expr1, args):
-        var action1:ScriptedAction = generateAction(context, expr1);
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, arg)];
+        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, arg)];
         return (c) -> {
           for (action in actionArgs)
             c.stack.push(action(c));
@@ -331,7 +316,7 @@ class Compiler
         }
 
       case ENew(path, args):
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, arg)];
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, arg)];
         return (c) -> {
           var oldLength:Int = c.stack.length;
           for (action in actionArgs)
@@ -344,9 +329,10 @@ class Compiler
       case EFunction(args, expr1, name, ret):
         var oldStackBaseIndex:Int = baseIndex;
         var oldStackLength:Int = stack.length;
+        baseIndex = stack.length;
         for (arg in args)
           stack.push(arg.name);
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         stack.resize(oldStackLength);
         baseIndex = oldStackBaseIndex;
         var argLength:Int = args.length;
@@ -376,7 +362,7 @@ class Compiler
         var oldStackLength:Int = stack.length;
         var actions:Array<ScriptedAction> = [];
         for (expr1 in exprs)
-          actions.push(generateAction(context, expr1));
+          actions.push(generateAction(context, module, expr1));
         stack.resize(oldStackLength);
         return (c) -> {
           var oldBaseIndex:Int = c.stack.baseIndex;
@@ -389,8 +375,8 @@ class Compiler
         }
 
       case EFor(name, it, expr1):
-        var actionIt:ScriptedAction = generateAction(context, it);
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var actionIt:ScriptedAction = generateAction(context, module, it);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         stack.push(name);
         return (c) -> {
           c.stack.push(null);
@@ -409,9 +395,9 @@ class Compiler
         stack.pop();
 
       case EIf(cond, expr1, expr2):
-        var actionCond:ScriptedAction = generateAction(context, cond);
-        var action1:ScriptedAction = generateAction(context, expr1);
-        var action2:ScriptedAction = generateAction(context, expr2);
+        var actionCond:ScriptedAction = generateAction(context, module, cond);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
+        var action2:ScriptedAction = generateAction(context, module, expr2);
         return (c) -> {
           var oldLength:Int = c.stack.length;
           var r:Dynamic = null;
@@ -423,8 +409,8 @@ class Compiler
         }
 
       case EWhile(cond, expr1, doWhile):
-        var actionCond:ScriptedAction = generateAction(context, cond);
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var actionCond:ScriptedAction = generateAction(context, module, cond);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         if (doWhile)
         {
           return (c) -> {
@@ -452,12 +438,12 @@ class Compiler
         }
 
       case ESwitch(expr1, cases, defaultExpr):
-        return error('TODO', expr.pos);
+        return error('TODO', expr.pos, module);
 
       case ETry(expr1, name, catchExpr, type):
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         stack.push(name);
-        var actionCatch:ScriptedAction = generateAction(context, catchExpr);
+        var actionCatch:ScriptedAction = generateAction(context, module, catchExpr);
         stack.pop();
         return (c) -> {
           try
@@ -474,32 +460,32 @@ class Compiler
         };
 
       case EThrow(expr1):
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         return (c) -> throw action1(c);
 
       case EReturn(expr1):
         if (expr1 == null) return (_) -> null;
-        var action:ScriptedAction = generateAction(context, expr1);
+        var action:ScriptedAction = generateAction(context, module, expr1);
         return (c) -> action(c);
 
       case EBreak:
-        return error('TODO', expr.pos);
+        return error('TODO', expr.pos, module);
 
       case EContinue:
-        return error('TODO', expr.pos);
+        return error('TODO', expr.pos, module);
 
       case ETernary(cond, eif, eelse):
-        var actionCond:ScriptedAction = generateAction(context, cond);
-        var actionEIf:ScriptedAction = generateAction(context, eif);
-        var actionEElse:ScriptedAction = generateAction(context, eelse);
+        var actionCond:ScriptedAction = generateAction(context, module, cond);
+        var actionEIf:ScriptedAction = generateAction(context, module, eif);
+        var actionEElse:ScriptedAction = generateAction(context, module, eelse);
         return (c) -> actionCond(c) ? actionEIf(c) : actionEElse(c);
 
       case ECheckType(expr1, type):
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         return (c) -> action1(c);
 
       case EMeta(name, args, expr1):
-        var action1:ScriptedAction = generateAction(context, expr1);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
         return (c) -> action1(c);
     }
   }
@@ -508,30 +494,28 @@ class Compiler
   {
     for (module in modules)
     {
-      curModule = module;
-
       for (type in module.types)
       {
         switch (type.type)
         {
           case MTImport(_, _, _):
-            registerImport(type);
+            error('TODO', type.pos, module);
 
           case MTClass(cls):
             if (cls.superClass != null)
             {
               var path:String = getPath(cls.superClass.pack, cls.superClass.name);
-              if (resolveType(path) == null) error('Could not resolve super class ${path}', type.pos);
+              if (resolveType(path, module) == null) error('Could not resolve super class ${path}', type.pos, module);
             }
 
             for (intface in cls.interfaces)
             {
               var path:String = getPath(intface.pack, intface.name);
-              if (resolveType(path) == null) error('Could not resolve interface ${path}', type.pos);
+              if (resolveType(path, module) == null) error('Could not resolve interface ${path}', type.pos, module);
             }
 
           case MTTypedef(def):
-            ensureTypeExists(def.type);
+            ensureTypeExists(def.type, module);
 
           default:
         }
@@ -539,30 +523,30 @@ class Compiler
     }
   }
 
-  function ensureTypeExists(type:ComplexType):Void
+  function ensureTypeExists(type:ComplexType, module:Module):Void
   {
     switch (type.type)
     {
       case CTPath(path):
-        if (resolveType(getPath(path.pack, path.name)) == null) error('Could not resolve type ${type.type.toString()}', type.pos);
+        if (resolveType(getPath(path.pack, path.name), module) == null) error('Could not resolve type ${type.type.toString()}', type.pos, module);
 
       case CTFunction(args, ret):
         for (arg in args)
-          ensureTypeExists(arg);
-        ensureTypeExists(ret);
+          ensureTypeExists(arg, module);
+        ensureTypeExists(ret, module);
 
       case CTAnonymous(fields):
         for (field in fields)
-          ensureTypeExists(field.type);
+          ensureTypeExists(field.type, module);
 
       case CTParent(type1):
-        ensureTypeExists(type1);
+        ensureTypeExists(type1, module);
 
       case CTOptional(type1):
-        ensureTypeExists(type1);
+        ensureTypeExists(type1, module);
 
       case CTNamed(_, type1):
-        ensureTypeExists(type1);
+        ensureTypeExists(type1, module);
     }
   }
 
@@ -570,9 +554,7 @@ class Compiler
   {
     for (module in modules)
     {
-      curModule = module;
-
-      var imports =
+      var imports:ModuleImport =
         {
           imports: new Map<String, String>(),
           starImports: []
@@ -585,8 +567,8 @@ class Compiler
         switch (type.type)
         {
           case MTPackage(pack):
-            if (!canHavePackage) error('Package must be at the top of the module', type.pos);
-            if (gotPackage) error('Can only have one package in a module', type.pos);
+            if (!canHavePackage) error('Package must be at the top of the module', type.pos, module);
+            if (gotPackage) error('Can only have one package in a module', type.pos, module);
             gotPackage = true;
 
           case MTImport(path, star, name):
@@ -596,11 +578,11 @@ class Compiler
               return;
             }
             var name:String = name ?? path[path.length - 1];
-            if (imports.imports.exists(name)) error('Import with the name ${name} already exists', type.pos);
-            if (scriptedTypes.exists(name)) error('A type with the name ${name} already exists', type.pos);
+            if (imports.imports.exists(name)) error('Import with the name ${name} already exists', type.pos, module);
+            if (scriptedTypes.exists(name)) error('A type with the name ${name} already exists', type.pos, module);
             var dottedPath:String = path.join('.');
-            var resolvedType:Null<Dynamic> = resolveType(dottedPath);
-            if (resolvedType == null) error('Could not resolve type ${dottedPath}', type.pos);
+            var resolvedType:Null<Dynamic> = resolveType(dottedPath, module);
+            if (resolvedType == null) error('Could not resolve type ${dottedPath}', type.pos, module);
             imports.imports.set(name, dottedPath);
 
           default:
@@ -617,25 +599,23 @@ class Compiler
   {
     for (module in modules)
     {
-      curModule = module;
-
       for (type in module.types)
       {
         switch (type.type)
         {
           case MTClass(cls):
             var path:String = getClassPath(cls);
-            if (resolveType(path) != null) error('Redefinition of type ${path}', type.pos);
+            if (resolveType(path, module) != null) error('Redefinition of type ${path}', type.pos, module);
             scriptedTypes.set(path, type);
 
           case MTEnum(enm):
             var path:String = getEnumPath(enm);
-            if (resolveType(path) != null) error('Redefinition of type ${path}', type.pos);
+            if (resolveType(path, module) != null) error('Redefinition of type ${path}', type.pos, module);
             scriptedTypes.set(path, type);
 
           case MTTypedef(def):
             var path:String = getTypedefPath(def);
-            if (resolveType(path) != null) error('Redefinition of type ${path}', type.pos);
+            if (resolveType(path, module) != null) error('Redefinition of type ${path}', type.pos, module);
             scriptedTypes.set(path, type);
 
           default:
@@ -644,27 +624,7 @@ class Compiler
     }
   }
 
-  function registerImport(type:ModuleType):Void {}
-
-  function makeComplexType(name:String, ?pack:Array<String>, ?params:Array<ComplexType>):ComplexType
-  {
-    return {
-      type: CTPath(
-        {
-          pack: pack ?? [],
-          name: name,
-          params: params ?? []
-        }),
-      pos:
-        {
-          min: 0,
-          max: 0,
-          origin: 'Dummy'
-        }
-    }
-  }
-
-  function resolveType(path:String):Null<ResolvedType>
+  function resolveType(path:String, module:Module):Null<ResolvedType>
   {
     var type:Null<Class<Dynamic>> = Type.resolveClass(path);
     if (type != null) return RTNativeClass(type);
@@ -675,7 +635,7 @@ class Compiler
 
     if (path.split('.').length == 1)
     {
-      var importedPath:Null<String> = curImports.get(path);
+      var importedPath:Null<String> = moduleImports.get(module).imports.get(path);
       if (importedPath != null)
       {
         var type:Null<Class<Dynamic>> = Type.resolveClass(importedPath);
@@ -686,7 +646,7 @@ class Compiler
         if (type != null) return RTScriptedType(type);
       }
 
-      for (starPack in curStarImports)
+      for (starPack in moduleImports.get(module).starImports)
       {
         var starPath:String = starPack + path;
         var type:Null<Class<Dynamic>> = Type.resolveClass(starPath);
@@ -721,19 +681,9 @@ class Compiler
     return '${type.pack.join('.')}${type.pack.length > 0 ? '.' : ''}${type.name}';
   }
 
-  function error(message:String, pos:Position):Dynamic
+  function error(message:String, pos:Position, module:Module):Dynamic
   {
-    throw new CompilerError(message, pos, curModule.source);
-  }
-
-  function get_curImports():Map<String, String>
-  {
-    return moduleImports.get(curModule).imports;
-  }
-
-  function get_curStarImports():Array<String>
-  {
-    return moduleImports.get(curModule).starImports;
+    throw new CompilerError(message, pos, module.source);
   }
 }
 
@@ -782,6 +732,12 @@ class CompilerError extends haxe.Exception
 }
 
 typedef ScriptedAction = Context->Dynamic;
+
+typedef ModuleImport =
+{
+  imports:Map<String, String>,
+  starImports:Array<String>
+}
 
 private enum ResolvedType
 {

@@ -687,6 +687,51 @@ class Parser
   {
     var expr:Expr = parsePrimary();
 
+    var expr:Expr = parseBinopMaybe(0, expr);
+
+    var expr:Expr = parseTernaryMaybe(expr);
+
+    return expr;
+  }
+
+  function parsePrimary():Expr
+  {
+    var expr:Expr = switch (curToken.token)
+    {
+      case TKInt(_):
+        parseInt();
+
+      case TKFloat(_):
+        parseFloat();
+
+      case TKDoubleQuote:
+        parseString();
+
+      case TKSingleQuote:
+        parseFormattedString();
+
+      case TKIdent(_):
+        parseIdent();
+
+      case TKPOpen:
+        parseParent();
+
+      case TKBkOpen:
+        parseBrackets();
+
+      case TKBrOpen:
+        parseBraces();
+
+      case TKOp(_):
+        parseUnopPrefix();
+
+      case TKMeta(_):
+        parseMetaExpr();
+
+      default:
+        error('Unexpected ${curToken.token.toString()}');
+    }
+
     switch (expr.expr)
     {
       case EBlock(_):
@@ -698,50 +743,7 @@ class Parser
 
     var expr:Expr = parseFieldMaybe(expr);
 
-    var expr:Expr = parseBinopMaybe(0, expr);
-
-    var expr:Expr = parseTernaryMaybe(expr);
-
     return expr;
-  }
-
-  function parsePrimary():Expr
-  {
-    switch (curToken.token)
-    {
-      case TKInt(_):
-        return parseInt();
-
-      case TKFloat(_):
-        return parseFloat();
-
-      case TKDoubleQuote:
-        return parseString();
-
-      case TKSingleQuote:
-        return parseFormattedString();
-
-      case TKIdent(_):
-        return parseIdent();
-
-      case TKPOpen:
-        return parseParent();
-
-      case TKBkOpen:
-        return parseBrackets();
-
-      case TKBrOpen:
-        return parseBraces();
-
-      case TKOp(_):
-        return parseUnopPrefix();
-
-      case TKMeta(_):
-        return parseMetaExpr();
-
-      default:
-        return error('Unexpected ${curToken.token.toString()}');
-    }
   }
 
   function parseInt():Expr
@@ -1079,6 +1081,69 @@ class Parser
 
         return makeExpr(ETry(expr, name, catchExpr, type), pos.min, catchExpr.pos.max);
 
+      case 'function':
+        nextToken();
+        var name:Null<String> = switch (curToken.token)
+        {
+          case TKIdent(name):
+            nextToken();
+            name;
+          default:
+            null;
+        }
+
+        ensure(TKPOpen);
+        nextToken();
+        var args:Array<Argument> = [];
+        while (!maybe(TKPClosed))
+        {
+          var argOpt:Bool = false;
+          if (maybe(TKQuestion))
+          {
+            nextToken();
+            argOpt = true;
+          }
+          var argName:String = switch (curToken.token)
+          {
+            case TKIdent(name):
+              name;
+            default:
+              error('Expected an argument name but got ${curToken.token.toString()}', curToken.pos);
+          }
+          var argType:Null<ComplexType> = null;
+          if (maybe(TKColon))
+          {
+            nextToken();
+            argType = parseComplexType();
+          }
+          var argExpr:Null<Expr> = null;
+          if (maybe(TKOp('=')))
+          {
+            nextToken();
+            argExpr = parseExpr();
+          }
+          args.push(
+            {
+              name: argName,
+              opt: argOpt,
+              type: argType,
+              expr: argExpr
+            });
+        }
+        ensure(TKPClosed);
+        nextToken();
+
+        var ret:Null<ComplexType> = null;
+        if (maybe(TKColon))
+        {
+          nextToken();
+          ret = parseComplexType();
+        }
+
+        var expr:Expr = parseExpr();
+
+        return makeExpr(EFunction(args, expr, name, ret), pos.min, expr.pos.max);
+
       default:
         nextToken();
         return makeExpr(EIdent(name), pos.min, pos.max);
@@ -1368,8 +1433,6 @@ class Parser
     }
     nextToken();
     var expr:Expr = parsePrimary();
-    var expr:Expr = parsePostfixMaybe(expr);
-    var expr:Expr = parseFieldMaybe(expr);
     return makeExpr(EUnop(op, false, expr), pos.min, expr.pos.max);
   }
 
@@ -1816,8 +1879,6 @@ class Parser
       nextToken();
 
       var rightHandSide:Expr = parsePrimary();
-      var rightHandSide:Expr = parsePostfixMaybe(rightHandSide);
-      var rightHandSide:Expr = parseFieldMaybe(rightHandSide);
 
       var nextPrecedence:Int = getPrecedence();
       var isRightAssociative:Bool = RIGHT_ASSOCIATIVE.contains(op);
