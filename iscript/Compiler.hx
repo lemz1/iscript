@@ -144,7 +144,17 @@ class Compiler
         return (c) -> c.stack.get(index);
 
       case EField(expr1, field, isSafe):
-        return error('Field access not implemented yet', expr.pos, module);
+        var action1:ScriptedAction = generateAction(context, module, expr1);
+        return (c) -> {
+          var object:Dynamic = action1(c);
+          if (object == null)
+          {
+            if (isSafe) return null;
+            else
+              throw error('Field access on null', expr1.pos, module);
+          }
+          return Reflect.getProperty(object, field);
+        };
 
       case EVars(vars):
         var actions:Array<ScriptedAction> = [];
@@ -162,31 +172,59 @@ class Compiler
       case EBinop(op, expr1, expr2):
         if (op.endsWith('=') && op != '==' && op != '!=')
         {
-          var assignee:Int = switch (expr1.expr)
-          {
-            case EIdent(name):
-              stack.lastIndexOf(name);
-            default:
-              error('TODO', expr1.pos, module);
-          }
           var action2:ScriptedAction = generateAction(context, module, expr2);
 
-          switch (op)
+          switch (expr1.expr)
           {
-            case '=': return (c) -> c.stack.set(assignee, action2(c));
-            case '+=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) + action2(c));
-            case '-=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) - action2(c));
-            case '*=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) * action2(c));
-            case '/=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) / action2(c));
-            case '&=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) & action2(c));
-            case '|=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) | action2(c));
-            case '^=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ^ action2(c));
-            case '%=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) % action2(c));
-            case '??=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ?? action2(c));
-            case '>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >> action2(c));
-            case '<<=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) << action2(c));
-            case '>>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >>> action2(c));
-            default: throw 'wtf?';
+            case EIdent(name):
+              var assignee:Int = stack.lastIndexOf(name);
+
+              switch (op)
+              {
+                case '=': return (c) -> c.stack.set(assignee, action2(c));
+                case '+=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) + action2(c));
+                case '-=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) - action2(c));
+                case '*=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) * action2(c));
+                case '/=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) / action2(c));
+                case '&=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) & action2(c));
+                case '|=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) | action2(c));
+                case '^=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ^ action2(c));
+                case '%=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) % action2(c));
+                case '??=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) ?? action2(c));
+                case '>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >> action2(c));
+                case '<<=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) << action2(c));
+                case '>>>=': return (c) -> c.stack.set(assignee, c.stack.get(assignee) >>> action2(c));
+                default: throw 'wtf?';
+              }
+
+            case EField(expr2, field, _):
+              var assigneeAction:ScriptedAction = generateAction(context, module, expr2);
+              var valueAction:(Context, Dynamic) -> Dynamic = switch (op)
+              {
+                case '=': (c, _) -> action2(c);
+                case '+=': (c, v) -> v + action2(c);
+                case '-=': (c, v) -> v - action2(c);
+                case '*=': (c, v) -> v * action2(c);
+                case '/=': (c, v) -> v / action2(c);
+                case '&=': (c, v) -> v & action2(c);
+                case '|=': (c, v) -> v | action2(c);
+                case '^=': (c, v) -> v ^ action2(c);
+                case '%=': (c, v) -> v % action2(c);
+                case '??=': (c, v) -> v ?? action2(c);
+                case '>>=': (c, v) -> v >> action2(c);
+                case '<<=': (c, v) -> v << action2(c);
+                case '>>>=': (c, v) -> v >>> action2(c);
+                default: throw 'wtf?';
+              }
+              return (c) -> {
+                var object:Dynamic = assigneeAction(c);
+                var value:Dynamic = valueAction(c, Reflect.getProperty(object, field));
+                Reflect.setProperty(object, field, value);
+                return value;
+              };
+
+            default:
+              return error('Expected a variable or field', expr1.pos, module);
           }
         }
         else
@@ -225,44 +263,58 @@ class Compiler
       case EUnop(op, postfix, expr1):
         if (op == '++' || op == '--')
         {
-          var assignee:Int = switch (expr1.expr)
+          switch (expr1.expr)
           {
             case EIdent(name):
-              stack.lastIndexOf(name);
+              var assignee:Int = stack.lastIndexOf(name);
+              var valueAction:Dynamic->Dynamic = switch (op)
+              {
+                case '++': (v) -> v + 1;
+                case '--': (v) -> v - 1;
+                default: throw 'wtf?';
+              }
+              if (postfix)
+              {
+                return (c) -> {
+                  var value:Dynamic = c.stack.get(assignee);
+                  c.stack.set(assignee, valueAction(value));
+                  return value;
+                }
+              }
+              else
+              {
+                return (c) -> c.stack.set(assignee, valueAction(c.stack.get(assignee)));
+              }
+
+            case EField(expr2, field, _):
+              var assigneeAction:ScriptedAction = generateAction(context, module, expr2);
+              var valueAction:Dynamic->Dynamic = switch (op)
+              {
+                case '++': (v) -> v + 1;
+                case '--': (v) -> v - 1;
+                default: throw 'wtf?';
+              }
+              if (postfix)
+              {
+                return (c) -> {
+                  var object:Dynamic = assigneeAction(c);
+                  var value:Dynamic = Reflect.getProperty(object, field);
+                  Reflect.setProperty(object, field, valueAction(value));
+                  return value;
+                }
+              }
+              else
+              {
+                return (c) -> {
+                  var object:Dynamic = assigneeAction(c);
+                  var value:Dynamic = valueAction(Reflect.getProperty(object, field));
+                  Reflect.setProperty(object, field, value);
+                  return value;
+                }
+              }
+
             default:
-              error('TODO', expr1.pos, module);
-          }
-          switch (op)
-          {
-            case '++':
-              if (postfix)
-              {
-                return (c) -> {
-                  var r:Dynamic = c.stack.get(assignee);
-                  c.stack.set(assignee, r + 1);
-                  return r;
-                }
-              }
-              else
-              {
-                return (c) -> c.stack.set(assignee, c.stack.get(assignee) + 1);
-              }
-
-            case '--':
-              if (postfix)
-              {
-                return (c) -> {
-                  var r:Dynamic = c.stack.get(assignee);
-                  c.stack.set(assignee, r - 1);
-                  return r;
-                }
-              }
-              else
-              {
-                return (c) -> c.stack.set(assignee, c.stack.get(assignee) - 1);
-              }
-
-            default: throw 'wtf?';
+              return error('Expected a variable or field', expr1.pos, module);
           }
         }
         else
