@@ -396,8 +396,11 @@ class Compiler
 
       case EIf(cond, expr1, expr2):
         var actionCond:ScriptedAction = generateAction(context, module, cond);
+        var oldStackLength:Int = stack.length;
         var action1:ScriptedAction = generateAction(context, module, expr1);
+        stack.resize(oldStackLength);
         var action2:ScriptedAction = generateAction(context, module, expr2);
+        stack.resize(oldStackLength);
         return (c) -> {
           var oldLength:Int = c.stack.length;
           var r:Dynamic = null;
@@ -441,7 +444,9 @@ class Compiler
         return error('TODO', expr.pos, module);
 
       case ETry(expr1, name, catchExpr, type):
+        var oldStackLength:Int = stack.length;
         var action1:ScriptedAction = generateAction(context, module, expr1);
+        stack.resize(oldStackLength);
         stack.push(name);
         var actionCatch:ScriptedAction = generateAction(context, module, catchExpr);
         stack.pop();
