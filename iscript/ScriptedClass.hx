@@ -33,9 +33,9 @@ class ScriptedClass
     return value;
   }
 
-  public function getFunction(context:Context, field:String):Dynamic
+  public function getFunction(context:Context, field:String):Null<ScriptedAction>
   {
-    return functions.get(field).bind(this);
+    return functions.get(field)?.bind(this);
   }
 
   // function arguments have to be pushed to the stack before calling this
