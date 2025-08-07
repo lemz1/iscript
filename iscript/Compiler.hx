@@ -64,6 +64,7 @@ class Compiler
                 case CFVar(get, set, type, expr):
                   stack = [];
                   baseIndex = 0;
+                  allowInstanceAccess = !field.access.contains(AStatic);
 
                   var action:Null<ScriptedAction> = expr != null ? generateAction(context, module, cls, expr) : null;
 
@@ -89,7 +90,7 @@ class Compiler
                     var instanceAction:Null<ClassInstanceScriptedAction> = null;
                     if (instanceAction != null)
                     {
-                      instanceAction = (context, cls) -> {
+                      instanceAction = (cls, context) -> {
                         context.proxies.add(cls);
                         var oldBaseIndex:Int = context.stack.baseIndex;
                         var oldLength:Int = context.stack.length;
@@ -106,6 +107,7 @@ class Compiler
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
                   baseIndex = 0;
+                  allowInstanceAccess = !field.access.contains(AStatic);
 
                   var action = generateAction(context, module, cls, expr);
 
@@ -125,7 +127,7 @@ class Compiler
                   }
                   else
                   {
-                    var instanceAction:ClassInstanceScriptedAction = (context, cls) -> {
+                    var instanceAction:ClassInstanceScriptedAction = (cls, context) -> {
                       context.proxies.add(cls);
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
@@ -178,14 +180,25 @@ class Compiler
         var index:Int = stack.lastIndexOf(name);
         if (index < baseIndex)
         {
-          if (allowInstanceAccess && classHasField(cls, name, false))
+          if (classHasVariable(cls, name, false))
           {
+            if (!allowInstanceAccess) return error('Cannot access instance field ${name} here', expr.pos, module);
             return (context) -> context.curProxy.get(context, name);
           }
-          else if (classHasField(cls, name, true))
+          if (classHasFunction(cls, name, false))
+          {
+            if (!allowInstanceAccess) return error('Cannot access instance field ${name} here', expr.pos, module);
+            return (context) -> context.curProxy.getFunction(context, name);
+          }
+          else if (classHasVariable(cls, name, true))
           {
             var path:String = getClassPath(cls);
             return (context) -> context.scriptedClassInfos.get(path).staticVariables.get(name);
+          }
+          else if (classHasFunction(cls, name, true))
+          {
+            var path:String = getClassPath(cls);
+            return (context) -> context.scriptedClassInfos.get(path).staticFunctions.get(name);
           }
           if (index == -1)
           {
@@ -193,7 +206,7 @@ class Compiler
           }
           else
           {
-            return error('${name} does not exist in this scope', expr.pos, module);
+            return error('Cannot access ${name} here', expr.pos, module);
           }
         }
         return (context) -> context.stack.get(index);
@@ -225,7 +238,7 @@ class Compiler
         };
 
       case EBinop(op, expr1, expr2):
-        if (op.endsWith('=') && op != '==' && op != '!=')
+        if (op.endsWith('=') && op != '==' && op != '!=' && op != '<=' && op != '>=')
         {
           var action2:ScriptedAction = generateAction(context, module, cls, expr2);
 
@@ -249,7 +262,7 @@ class Compiler
                 case '>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >> action2(context));
                 case '<<=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) << action2(context));
                 case '>>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >>> action2(context));
-                default: throw 'wtf?';
+                default: throw 'Unknown binop: ${op}';
               }
 
             case EField(expr2, field, _):
@@ -269,7 +282,7 @@ class Compiler
                 case '>>=': (context, value) -> value >> action2(context);
                 case '<<=': (context, value) -> value << action2(context);
                 case '>>>=': (context, value) -> value >>> action2(context);
-                default: throw 'wtf?';
+                default: throw 'Unknown binop: ${op}';
               }
               return (context) -> {
                 var object:Dynamic = assigneeAction(context);
@@ -311,7 +324,7 @@ class Compiler
             case '>>>': return (context) -> action1(context) >>> action2(context);
             case '...': return (context) -> action1(context)...action2(context);
             case 'is': return (context) -> Std.isOfType(action1(context), action2(context));
-            default: throw 'wtf?';
+            default: throw 'Unknown binop: "${op}"';
           }
         }
 
@@ -326,7 +339,7 @@ class Compiler
               {
                 case '++': (value) -> value + 1;
                 case '--': (value) -> value - 1;
-                default: throw 'wtf?';
+                default: throw 'Unknown unop: ${op}';
               }
               if (postfix)
               {
@@ -347,7 +360,7 @@ class Compiler
               {
                 case '++': (value) -> value + 1;
                 case '--': (value) -> value - 1;
-                default: throw 'wtf?';
+                default: throw 'Unknown unop: ${op}';
               }
               if (postfix)
               {
@@ -380,7 +393,7 @@ class Compiler
             case '-': return (context) -> -action1(context);
             case '~': return (context) -> ~action1(context);
             case '!': return (context) -> !action1(context);
-            default: throw 'wtf?';
+            default: throw 'Unknown unop: ${op}';
           }
         }
 
@@ -433,6 +446,7 @@ class Compiler
         }
 
       case EFunction(args, expr1, name, ret):
+        var prevInstanceAccess:Bool = allowInstanceAccess;
         allowInstanceAccess = false;
         var oldStackBaseIndex:Int = baseIndex;
         var oldStackLength:Int = stack.length;
@@ -442,7 +456,7 @@ class Compiler
         var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         stack.resize(oldStackLength);
         baseIndex = oldStackBaseIndex;
-        allowInstanceAccess = true;
+        allowInstanceAccess = prevInstanceAccess;
         var argLength:Int = args.length;
         var fun = (context:Context) -> {
           var oldBaseIndex:Int = context.stack.baseIndex;
@@ -477,11 +491,11 @@ class Compiler
           var oldLength:Int = context.stack.length;
           for (i in 0...actions.length - 1)
           {
-            actions[i](context);
-            if (context.breakLoop || context.continueLoop)
+            var result:Dynamic = actions[i](context);
+            if (context.breakLoop || context.continueLoop || context.returnOut)
             {
               context.stack.restore(oldBaseIndex, oldLength);
-              return null;
+              return context.returnOut ? result : null;
             }
           }
           var result:Dynamic = actions[actions.length - 1](context);
@@ -509,6 +523,11 @@ class Compiler
               context.breakLoop = false;
               break;
             }
+            else if (context.returnOut)
+            {
+              context.returnOut = false;
+              break;
+            }
             else if (context.continueLoop)
             {
               context.continueLoop = false;
@@ -524,16 +543,29 @@ class Compiler
         var oldStackLength:Int = stack.length;
         var action1:ScriptedAction = generateAction(context, module, cls, expr1);
         stack.resize(oldStackLength);
-        var action2:ScriptedAction = generateAction(context, module, cls, expr2);
-        stack.resize(oldStackLength);
-        return (context) -> {
-          var oldLength:Int = context.stack.length;
-          var result:Dynamic = null;
-          if (actionCond(context)) result = action1(context)
-          else
-            result = action2(context);
-          context.stack.restore(context.stack.baseIndex, oldLength);
-          return result;
+        if (expr2 != null)
+        {
+          var action2:Null<ScriptedAction> = generateAction(context, module, cls, expr2);
+          stack.resize(oldStackLength);
+          return (context) -> {
+            var oldLength:Int = context.stack.length;
+            var result:Dynamic = null;
+            if (actionCond(context)) result = action1(context)
+            else
+              result = action2(context);
+            context.stack.restore(context.stack.baseIndex, oldLength);
+            return result;
+          }
+        }
+        else
+        {
+          return (context) -> {
+            var oldLength:Int = context.stack.length;
+            var result:Dynamic = null;
+            if (actionCond(context)) result = action1(context);
+            context.stack.restore(context.stack.baseIndex, oldLength);
+            return result;
+          }
         }
 
       case EWhile(cond, expr1, doWhile):
@@ -550,6 +582,11 @@ class Compiler
               if (context.breakLoop)
               {
                 context.breakLoop = false;
+                return null;
+              }
+              else if (context.returnOut)
+              {
+                context.returnOut = false;
                 return null;
               }
               else if (context.continueLoop)
@@ -573,6 +610,11 @@ class Compiler
               if (context.breakLoop)
               {
                 context.breakLoop = false;
+                return null;
+              }
+              else if (context.returnOut)
+              {
+                context.returnOut = false;
                 return null;
               }
               else if (context.continueLoop)
@@ -614,9 +656,16 @@ class Compiler
         return (context) -> throw action1(context);
 
       case EReturn(expr1):
-        if (expr1 == null) return (_) -> null;
+        if (expr1 == null) return (context) -> {
+          context.returnOut = true;
+          return null;
+        }
         var action:ScriptedAction = generateAction(context, module, cls, expr1);
-        return (context) -> action(context);
+        return (context) -> {
+          var r = action(context);
+          context.returnOut = true;
+          return r;
+        }
 
       case EBreak:
         return (context) -> {
@@ -817,10 +866,17 @@ class Compiler
     return null;
   }
 
-  function classHasField(cls:ClassType, name:String, isStatic:Bool):Bool
+  function classHasVariable(cls:ClassType, name:String, isStatic:Bool):Bool
   {
     for (field in (isStatic ? cls.statics : cls.members))
-      if (field.name == name) return true;
+      if (field.type.match(CFVar(_, _, _, _)) && field.name == name) return true;
+    return false;
+  }
+
+  function classHasFunction(cls:ClassType, name:String, isStatic:Bool):Bool
+  {
+    for (field in (isStatic ? cls.statics : cls.members))
+      if (field.type.match(CFFunction(_, _, _, _)) && field.name == name) return true;
     return false;
   }
 
@@ -895,7 +951,7 @@ class CompilerError extends haxe.Exception
 }
 
 typedef ScriptedAction = Context->Dynamic;
-typedef ClassInstanceScriptedAction = Context->ScriptedClass->Dynamic;
+typedef ClassInstanceScriptedAction = ScriptedClass->Context->Dynamic;
 
 typedef ModuleImport =
 {

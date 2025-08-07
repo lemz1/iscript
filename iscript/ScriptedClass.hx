@@ -19,7 +19,7 @@ class ScriptedClass
 
     this.variables = new Map<String, Dynamic>();
     for (k => a in variables)
-      this.variables.set(k, a != null ? a(context, this) : null);
+      this.variables.set(k, a != null ? a(this, context) : null);
   }
 
   public function get(context:Context, field:String):Dynamic
@@ -33,10 +33,15 @@ class ScriptedClass
     return value;
   }
 
+  public function getFunction(context:Context, field:String):Dynamic
+  {
+    return functions.get(field).bind(this);
+  }
+
   // function arguments have to be pushed to the stack before calling this
   public function call(context:Context, field:String):Dynamic
   {
-    return functions.get(field)(context, this);
+    return functions.get(field)(this, context);
   }
 }
 

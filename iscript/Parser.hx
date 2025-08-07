@@ -126,7 +126,7 @@ class Parser
 
   function parsePackage():ModuleType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKIdent('package'));
     nextToken();
     var pack:Array<String> = [];
@@ -153,7 +153,7 @@ class Parser
 
   function parseImport():ModuleType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKIdent('import'));
     nextToken();
     var path:Array<String> = [];
@@ -199,7 +199,7 @@ class Parser
 
   function parseClassType(meta:Metadata):ModuleType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKIdent('class'));
     nextToken();
     var name:String = switch (curToken.token)
@@ -347,7 +347,7 @@ class Parser
 
   function parseClassVar(isFinal:Bool, access:Array<Access>, meta:Metadata):ClassField
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     if (!isFinal)
     {
       ensure(TKIdent('var'));
@@ -499,7 +499,7 @@ class Parser
 
   function parseEnumType(meta:Metadata):ModuleType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKIdent('enum'));
     nextToken();
 
@@ -594,7 +594,7 @@ class Parser
 
   function parseTypedef():ModuleType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKIdent('typedef'));
     nextToken();
     var name:String = switch (curToken.token)
@@ -748,7 +748,7 @@ class Parser
 
   function parseInt():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     switch (curToken.token)
     {
       case TKInt(value):
@@ -761,7 +761,7 @@ class Parser
 
   function parseFloat():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     switch (curToken.token)
     {
       case TKFloat(value):
@@ -775,7 +775,7 @@ class Parser
   function parseString():Expr
   {
     ensure(TKDoubleQuote);
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     nextToken();
     switch (curToken.token)
     {
@@ -793,7 +793,7 @@ class Parser
   function parseFormattedString():Expr
   {
     ensure(TKSingleQuote);
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     nextToken();
     var expr:Null<Expr> = null;
     var string:String = '';
@@ -853,7 +853,7 @@ class Parser
 
   function parseIdent():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var name:String = switch (curToken.token)
     {
       case TKIdent(name):
@@ -911,7 +911,11 @@ class Parser
         ensure(TKPClosed);
         nextToken();
         var expr1:Expr = parseExpr();
-        if (maybe(TKSemicolon)) nextToken();
+        if (maybe(TKSemicolon))
+        {
+          expr1 = makeExpr(EBlock([expr1]), expr1.pos.min, expr1.pos.max);
+          nextToken();
+        }
         var expr2:Null<Expr> = null;
         if (maybe(TKIdent('else')))
         {
@@ -1152,7 +1156,7 @@ class Parser
 
   function parseParent():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKPOpen);
     nextToken();
 
@@ -1305,7 +1309,7 @@ class Parser
 
   function parseBrackets():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     ensure(TKBkOpen);
     nextToken();
     var exprs:Array<Expr> = [];
@@ -1336,7 +1340,7 @@ class Parser
 
   function parseBraces():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
 
     ensure(TKBrOpen);
     nextToken();
@@ -1423,7 +1427,7 @@ class Parser
 
   function parseUnopPrefix():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var op:String = switch (curToken.token)
     {
       case TKOp(op):
@@ -1438,7 +1442,7 @@ class Parser
 
   function parseMetaExpr():Expr
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var name:String = switch (curToken.token)
     {
       case TKMeta(name):
@@ -1531,7 +1535,7 @@ class Parser
 
   function parseVar():{v:Var, pos:Position}
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var varName:String = switch (curToken.token)
     {
       case TKIdent(varName):
@@ -1573,7 +1577,7 @@ class Parser
    */
   function parseComplexType(checkForArrow:Bool = true):ComplexType
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var type:ComplexType;
 
     switch (curToken.token)
@@ -1790,7 +1794,7 @@ class Parser
 
   function parseFieldMaybe(expr:Expr):Expr
   {
-    var pos:Position = expr.pos;
+    var pos:Position = Reflect.copy(expr.pos);
     if (!maybe(TKDot) && !maybe(TKQuestionDot)) return expr;
     var isSafe:Bool = maybe(TKQuestionDot);
     nextToken();
@@ -1815,7 +1819,7 @@ class Parser
 
   function parsePostfixMaybe(expr:Expr):Expr
   {
-    var pos:Position = expr.pos;
+    var pos:Position = Reflect.copy(expr.pos);
     var postfixExpr:Expr = expr;
     while (true)
     {
@@ -1853,7 +1857,7 @@ class Parser
     var op:String = switch (curToken.token) // Unary operator
     {
       case TKOp(op):
-        if (['--', '++'].contains(op)) op else return expr;
+        if (['--', '++'].contains(op)) op else return postfixExpr;
       default:
         return postfixExpr;
     }
@@ -1951,7 +1955,7 @@ class Parser
 
   function parseDefinedParams():{r:Array<ComplexType>, pos:Position}
   {
-    var pos:Position = curToken.pos;
+    var pos:Position = Reflect.copy(curToken.pos);
     var params:Array<ComplexType> = [];
     if (maybe(TKOp('<')))
     {

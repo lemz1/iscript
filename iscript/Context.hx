@@ -10,6 +10,7 @@ class Context
   var proxies:GenericStack<ScriptedClass>;
   var scriptedClassInfos:Map<String, ScriptedClassInfo>;
 
+  var returnOut:Bool;
   var breakLoop:Bool;
   var continueLoop:Bool;
   var curProxy(get, never):Null<ScriptedClass>;
@@ -19,6 +20,7 @@ class Context
     this.stack = new Stack();
     this.proxies = new GenericStack<ScriptedClass>();
     this.scriptedClassInfos = new Map<String, ScriptedClassInfo>();
+    this.returnOut = false;
     this.breakLoop = false;
     this.continueLoop = false;
   }
