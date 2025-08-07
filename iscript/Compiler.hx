@@ -177,28 +177,23 @@ class Compiler
         }
 
       case EIdent(name):
+        if (name == 'this')
+        {
+          if (!allowInstanceAccess) return error('Cannot access this here', expr.pos, module);
+          return (context) -> context.curProxy;
+        }
         var index:Int = stack.lastIndexOf(name);
         if (index < baseIndex)
         {
-          if (classHasVariable(cls, name, false))
+          if (classHasField(cls, name, false))
           {
             if (!allowInstanceAccess) return error('Cannot access instance field ${name} here', expr.pos, module);
-            return (context) -> context.curProxy.get(context, name);
+            return (context) -> context.curProxy.get(name);
           }
-          if (classHasFunction(cls, name, false))
-          {
-            if (!allowInstanceAccess) return error('Cannot access instance field ${name} here', expr.pos, module);
-            return (context) -> context.curProxy.getFunction(context, name);
-          }
-          else if (classHasVariable(cls, name, true))
+          else if (classHasField(cls, name, true))
           {
             var path:String = getClassPath(cls);
-            return (context) -> context.scriptedClassInfos.get(path).staticVariables.get(name);
-          }
-          else if (classHasFunction(cls, name, true))
-          {
-            var path:String = getClassPath(cls);
-            return (context) -> context.scriptedClassInfos.get(path).staticFunctions.get(name);
+            return (context) -> context.scriptedClassInfos.get(path).getStatic(name);
           }
           if (index == -1)
           {
@@ -221,7 +216,7 @@ class Compiler
             else
               throw error('Field access on null', expr1.pos, module);
           }
-          return Reflect.getProperty(object, field);
+          return Std.isOfType(object, ScriptedClass) ? object.get(field) : Reflect.getProperty(object, field);
         };
 
       case EVars(vars):
@@ -866,17 +861,10 @@ class Compiler
     return null;
   }
 
-  function classHasVariable(cls:ClassType, name:String, isStatic:Bool):Bool
+  function classHasField(cls:ClassType, name:String, isStatic:Bool):Bool
   {
     for (field in (isStatic ? cls.statics : cls.members))
-      if (field.type.match(CFVar(_, _, _, _)) && field.name == name) return true;
-    return false;
-  }
-
-  function classHasFunction(cls:ClassType, name:String, isStatic:Bool):Bool
-  {
-    for (field in (isStatic ? cls.statics : cls.members))
-      if (field.type.match(CFFunction(_, _, _, _)) && field.name == name) return true;
+      if (field.name == name) return true;
     return false;
   }
 

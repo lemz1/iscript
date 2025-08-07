@@ -22,26 +22,15 @@ class ScriptedClass
       this.variables.set(k, a != null ? a(this, context) : null);
   }
 
-  public function get(context:Context, field:String):Dynamic
+  public function get(field:String):Dynamic
   {
-    return variables.get(field);
+    return variables.get(field) ?? functions.get(field)?.bind(this);
   }
 
-  public function set(context:Context, field:String, value:Dynamic):Dynamic
+  public function set(field:String, value:Dynamic):Dynamic
   {
     variables.set(field, value);
     return value;
-  }
-
-  public function getFunction(context:Context, field:String):ScriptedAction
-  {
-    return functions.get(field).bind(this);
-  }
-
-  // function arguments have to be pushed to the stack before calling this
-  public function call(context:Context, field:String):Dynamic
-  {
-    return functions.get(field)(this, context);
   }
 }
 
@@ -70,5 +59,16 @@ class ScriptedClassInfo
   public function createInstance(context:Context):ScriptedClass
   {
     return new ScriptedClass(context, pack, name, memberFunctions, memberVariables);
+  }
+
+  public function getStatic(field:String):Dynamic
+  {
+    return staticVariables.get(field) ?? staticFunctions.get(field);
+  }
+
+  public function setStatic(field:String, value:Dynamic):Dynamic
+  {
+    staticVariables.set(field, value);
+    return value;
   }
 }

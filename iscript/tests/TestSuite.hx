@@ -40,7 +40,7 @@ class TestSuite extends Test
           var oldLength:Int = c.stack.length;
           c.stack.push(5);
           c.stack.push(15);
-          var r:Dynamic = scriptedClass.call(c, 'fun');
+          var r:Dynamic = scriptedClass.get('fun')(c);
           c.stack.restore(oldBaseIndex, oldLength);
           return r;
         }
