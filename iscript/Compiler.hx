@@ -15,7 +15,7 @@ class Compiler
 
   var stack:Array<String>;
   var baseIndex:Int;
-  var allowInstanceAccess:Bool;
+  var isInStatic:Bool;
 
   public function new()
   {
@@ -24,7 +24,7 @@ class Compiler
     this.moduleImports = new Map<Module, ModuleImport>();
     this.stack = [];
     this.baseIndex = 0;
-    this.allowInstanceAccess = true;
+    this.isInStatic = false;
   }
 
   public function compile(modules:Array<Module>):Context
@@ -34,7 +34,7 @@ class Compiler
     moduleImports.clear();
     stack = [];
     baseIndex = 0;
-    allowInstanceAccess = true;
+    isInStatic = false;
 
     registerScriptedTypes();
     validateModules();
@@ -64,9 +64,9 @@ class Compiler
                 case CFVar(get, set, type, expr):
                   stack = [];
                   baseIndex = 0;
-                  allowInstanceAccess = !field.access.contains(AStatic);
+                  isInStatic = field.access.contains(AStatic);
 
-                  var action:Null<ScriptedAction> = expr != null ? generateAction(context, module, cls, expr) : null;
+                  var action:Null<ScriptedAction> = expr != null ? generateAction(module, cls, expr) : null;
 
                   if (field.access.contains(AStatic))
                   {
@@ -88,7 +88,7 @@ class Compiler
                   else
                   {
                     var instanceAction:Null<ClassInstanceScriptedAction> = null;
-                    if (instanceAction != null)
+                    if (action != null)
                     {
                       instanceAction = (cls, context) -> {
                         context.proxies.add(cls);
@@ -107,9 +107,9 @@ class Compiler
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
                   baseIndex = 0;
-                  allowInstanceAccess = !field.access.contains(AStatic);
+                  isInStatic = field.access.contains(AStatic);
 
-                  var action = generateAction(context, module, cls, expr);
+                  var action = generateAction(module, cls, expr);
 
                   var argLength:Int = args.length;
                   if (field.access.contains(AStatic))
@@ -153,7 +153,7 @@ class Compiler
     return context;
   }
 
-  function generateAction(context:Context, module:Module, cls:ClassType, expr:Expr):ScriptedAction
+  function generateAction(module:Module, cls:ClassType, expr:Expr):ScriptedAction
   {
     switch (expr.expr)
     {
@@ -179,7 +179,7 @@ class Compiler
       case EIdent(name):
         if (name == 'this')
         {
-          if (!allowInstanceAccess) return error('Cannot access this here', expr.pos, module);
+          if (isInStatic) return error('Cannot access this inside static', expr.pos, module);
           return (context) -> context.curProxy;
         }
         var index:Int = stack.lastIndexOf(name);
@@ -187,8 +187,10 @@ class Compiler
         {
           if (classHasField(cls, name, false))
           {
-            if (!allowInstanceAccess) return error('Cannot access instance field ${name} here', expr.pos, module);
-            return (context) -> context.curProxy.get(name);
+            if (isInStatic) return error('Cannot access instance field ${name} inside static', expr.pos, module);
+            return (context) -> {
+              return context.curProxy.get(name);
+            }
           }
           else if (classHasField(cls, name, true))
           {
@@ -207,7 +209,7 @@ class Compiler
         return (context) -> context.stack.get(index);
 
       case EField(expr1, field, isSafe):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> {
           var object:Dynamic = action1(context);
           if (object == null)
@@ -224,7 +226,7 @@ class Compiler
         for (var1 in vars)
         {
           stack.push(var1.name);
-          actions.push(var1.expr != null ? generateAction(context, module, cls, var1.expr) : (_) -> null);
+          actions.push(var1.expr != null ? generateAction(module, cls, var1.expr) : (_) -> null);
         }
         return (context) -> {
           for (action in actions)
@@ -235,7 +237,7 @@ class Compiler
       case EBinop(op, expr1, expr2):
         if (op.endsWith('=') && op != '==' && op != '!=' && op != '<=' && op != '>=')
         {
-          var action2:ScriptedAction = generateAction(context, module, cls, expr2);
+          var action2:ScriptedAction = generateAction(module, cls, expr2);
 
           switch (expr1.expr)
           {
@@ -261,7 +263,7 @@ class Compiler
               }
 
             case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(context, module, cls, expr2);
+              var assigneeAction:ScriptedAction = generateAction(module, cls, expr2);
               var valueAction:(Context, Dynamic) -> Dynamic = switch (op)
               {
                 case '=': (context, _) -> action2(context);
@@ -292,8 +294,8 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, module, cls, expr1);
-          var action2:ScriptedAction = generateAction(context, module, cls, expr2);
+          var action1:ScriptedAction = generateAction(module, cls, expr1);
+          var action2:ScriptedAction = generateAction(module, cls, expr2);
 
           switch (op)
           {
@@ -350,7 +352,7 @@ class Compiler
               }
 
             case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(context, module, cls, expr2);
+              var assigneeAction:ScriptedAction = generateAction(module, cls, expr2);
               var valueAction:Dynamic->Dynamic = switch (op)
               {
                 case '++': (value) -> value + 1;
@@ -382,7 +384,7 @@ class Compiler
         }
         else
         {
-          var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+          var action1:ScriptedAction = generateAction(module, cls, expr1);
           switch (op)
           {
             case '-': return (context) -> -action1(context);
@@ -393,15 +395,15 @@ class Compiler
         }
 
       case EParent(expr1):
-        return generateAction(context, module, cls, expr1);
+        return generateAction(module, cls, expr1);
 
       case EArray(expr1, expr2):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
-        var action2:ScriptedAction = generateAction(context, module, cls, expr2);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
+        var action2:ScriptedAction = generateAction(module, cls, expr2);
         return (context) -> action1(context)[action2(context)];
 
       case EArrayDecl(exprs):
-        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(context, module, cls, expr1)];
+        var actions:Array<ScriptedAction> = [for (expr1 in exprs) generateAction(module, cls, expr1)];
         return (context) -> [for (action in actions) action(context)];
 
       case EObjectDecl(fields):
@@ -410,7 +412,7 @@ class Compiler
         for (field in fields)
         {
           names.push(field.name);
-          actions.push(generateAction(context, module, cls, field.expr));
+          actions.push(generateAction(module, cls, field.expr));
         }
         return (context) -> {
           var object:Dynamic = {};
@@ -420,8 +422,8 @@ class Compiler
         }
 
       case ECall(expr1, args):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, cls, arg)];
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(module, cls, arg)];
         return (context) -> {
           for (action in actionArgs)
             context.stack.push(action(context));
@@ -430,7 +432,7 @@ class Compiler
         }
 
       case ENew(path, args):
-        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(context, module, cls, arg)];
+        var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(module, cls, arg)];
         return (context) -> {
           var oldLength:Int = context.stack.length;
           for (action in actionArgs)
@@ -441,37 +443,37 @@ class Compiler
         }
 
       case EFunction(args, expr1, name, ret):
-        var prevInstanceAccess:Bool = allowInstanceAccess;
-        allowInstanceAccess = false;
         var oldStackBaseIndex:Int = baseIndex;
         var oldStackLength:Int = stack.length;
         baseIndex = stack.length;
         for (arg in args)
           stack.push(arg.name);
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         stack.resize(oldStackLength);
         baseIndex = oldStackBaseIndex;
-        allowInstanceAccess = prevInstanceAccess;
         var argLength:Int = args.length;
-        var fun = (context:Context) -> {
+        var closure:ClassInstanceScriptedAction = (cls, context) -> {
+          context.proxies.add(cls);
           var oldBaseIndex:Int = context.stack.baseIndex;
           var oldLength:Int = context.stack.length;
           context.stack.baseIndex = context.stack.length - argLength;
           var result:Dynamic = action1(context);
           context.stack.restore(oldBaseIndex, oldLength);
+          context.proxies.pop();
           return result;
         }
         if (name != null)
         {
           stack.push(name);
           return (context) -> {
-            context.stack.push(fun);
-            return fun;
+            var boundClosure:ScriptedAction = closure.bind(context.curProxy);
+            context.stack.push(boundClosure);
+            return boundClosure;
           }
         }
         else
         {
-          return (_) -> fun;
+          return (context) -> closure.bind(context.curProxy);
         }
 
       case EBlock(exprs):
@@ -479,7 +481,7 @@ class Compiler
         var oldStackLength:Int = stack.length;
         var actions:Array<ScriptedAction> = [];
         for (expr1 in exprs)
-          actions.push(generateAction(context, module, cls, expr1));
+          actions.push(generateAction(module, cls, expr1));
         stack.resize(oldStackLength);
         return (context) -> {
           var oldBaseIndex:Int = context.stack.baseIndex;
@@ -500,8 +502,8 @@ class Compiler
 
       case EFor(name, it, expr1):
         stack.push(name);
-        var actionIt:ScriptedAction = generateAction(context, module, cls, it);
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var actionIt:ScriptedAction = generateAction(module, cls, it);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         stack.pop();
         return (context) -> {
           context.stack.push(null);
@@ -534,13 +536,13 @@ class Compiler
         }
 
       case EIf(cond, expr1, expr2):
-        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
+        var actionCond:ScriptedAction = generateAction(module, cls, cond);
         var oldStackLength:Int = stack.length;
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         stack.resize(oldStackLength);
         if (expr2 != null)
         {
-          var action2:Null<ScriptedAction> = generateAction(context, module, cls, expr2);
+          var action2:Null<ScriptedAction> = generateAction(module, cls, expr2);
           stack.resize(oldStackLength);
           return (context) -> {
             var oldLength:Int = context.stack.length;
@@ -564,8 +566,8 @@ class Compiler
         }
 
       case EWhile(cond, expr1, doWhile):
-        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var actionCond:ScriptedAction = generateAction(module, cls, cond);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         if (doWhile)
         {
           return (context) -> {
@@ -627,10 +629,10 @@ class Compiler
 
       case ETry(expr1, name, catchExpr, type):
         var oldStackLength:Int = stack.length;
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         stack.resize(oldStackLength);
         stack.push(name);
-        var actionCatch:ScriptedAction = generateAction(context, module, cls, catchExpr);
+        var actionCatch:ScriptedAction = generateAction(module, cls, catchExpr);
         stack.pop();
         return (context) -> {
           try
@@ -647,7 +649,7 @@ class Compiler
         }
 
       case EThrow(expr1):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> throw action1(context);
 
       case EReturn(expr1):
@@ -655,7 +657,7 @@ class Compiler
           context.returnOut = true;
           return null;
         }
-        var action:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> {
           var r = action(context);
           context.returnOut = true;
@@ -675,17 +677,17 @@ class Compiler
         }
 
       case ETernary(cond, eif, eelse):
-        var actionCond:ScriptedAction = generateAction(context, module, cls, cond);
-        var actionEIf:ScriptedAction = generateAction(context, module, cls, eif);
-        var actionEElse:ScriptedAction = generateAction(context, module, cls, eelse);
+        var actionCond:ScriptedAction = generateAction(module, cls, cond);
+        var actionEIf:ScriptedAction = generateAction(module, cls, eif);
+        var actionEElse:ScriptedAction = generateAction(module, cls, eelse);
         return (context) -> actionCond(context) ? actionEIf(context) : actionEElse(context);
 
       case ECheckType(expr1, type):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> action1(context);
 
       case EMeta(name, args, expr1):
-        var action1:ScriptedAction = generateAction(context, module, cls, expr1);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> action1(context);
     }
   }

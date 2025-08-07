@@ -1,5 +1,6 @@
 package iscript.tests;
 
+import iscript.Compiler.ScriptedAction;
 import iscript.Expr;
 import iscript.Parser;
 import iscript.Lexer;
@@ -17,7 +18,7 @@ class TestSuite extends Test
 
     class Math 
     {
-      public function fun(a:Float, b:Float):Float 
+      public function add(a:Float, b:Float):Float 
       {
         return a + b;
       }
@@ -35,16 +36,16 @@ class TestSuite extends Test
       var context:Context = compiler.compile([module]);
       @:privateAccess {
         var scriptedClass:ScriptedClass = context.createInstance('script.Math');
-        var lol = (c:Context) -> {
-          var oldBaseIndex:Int = c.stack.baseIndex;
-          var oldLength:Int = c.stack.length;
-          c.stack.push(5);
-          c.stack.push(15);
-          var r:Dynamic = scriptedClass.get('fun')(c);
-          c.stack.restore(oldBaseIndex, oldLength);
-          return r;
+        var testCase:ScriptedAction = (context:Context) -> {
+          var oldBaseIndex:Int = context.stack.baseIndex;
+          var oldLength:Int = context.stack.length;
+          context.stack.push(5);
+          context.stack.push(15);
+          var result:Dynamic = scriptedClass.get('add')(context);
+          context.stack.restore(oldBaseIndex, oldLength);
+          return result;
         }
-        trace(lol(context));
+        trace(testCase(context));
       }
       Assert.pass();
     }

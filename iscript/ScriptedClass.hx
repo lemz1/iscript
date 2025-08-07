@@ -18,8 +18,8 @@ class ScriptedClass
     this.functions = functions;
 
     this.variables = new Map<String, Dynamic>();
-    for (k => a in variables)
-      this.variables.set(k, a != null ? a(this, context) : null);
+    for (key => action in variables)
+      this.variables.set(key, action != null ? action(this, context) : null);
   }
 
   public function get(field:String):Dynamic
