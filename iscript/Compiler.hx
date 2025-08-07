@@ -109,11 +109,13 @@ class Compiler
 
                   var action = generateAction(context, module, cls, expr);
 
+                  var argLength:Int = args.length;
                   if (field.access.contains(AStatic))
                   {
                     var staticAction:ScriptedAction = (context) -> {
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
+                      context.stack.baseIndex = context.stack.length - argLength;
                       var result:Dynamic = action(context);
                       context.stack.restore(oldBaseIndex, oldLength);
                       return result;
@@ -127,6 +129,7 @@ class Compiler
                       context.proxies.add(cls);
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
+                      context.stack.baseIndex = context.stack.length - argLength;
                       var result:Dynamic = action(context);
                       context.stack.restore(oldBaseIndex, oldLength);
                       context.proxies.pop();
