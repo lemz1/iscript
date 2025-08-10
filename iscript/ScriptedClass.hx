@@ -2,35 +2,49 @@ package iscript;
 
 import iscript.Compiler;
 
+@:allow(iscript.Compiler)
 class ScriptedClass
 {
   var pack:Array<String>;
   var name:String;
 
-  var functions:Map<String, ClassInstanceScriptedAction>;
+  var functions:Map<String, ScriptedInstanceFunction>;
   var variables:Map<String, Dynamic>;
 
-  public function new(context:Context, pack:Array<String>, name:String, functions:Map<String, ClassInstanceScriptedAction>,
-      variables:Map<String, Null<ClassInstanceScriptedAction>>)
+  var superClass:Null<Dynamic>;
+
+  public function new(context:Context, pack:Array<String>, name:String, functions:Map<String, ScriptedInstanceFunction>,
+      variables:Map<String, Null<ScriptedAction>>)
   {
     this.pack = pack;
     this.name = name;
     this.functions = functions;
+    this.superClass = null;
 
     this.variables = new Map<String, Dynamic>();
     for (key => action in variables)
-      this.variables.set(key, action != null ? action(this, context) : null);
+      this.variables.set(key, action != null ? action(context) : null);
+
+    functions.get('new')(this, context, []);
   }
 
-  public function get(field:String):Dynamic
+  public function get(context:Context, field:String):Null<Dynamic>
   {
-    return variables.get(field) ?? functions.get(field)?.bind(this);
+    var result:Null<Dynamic> = variables.get(field) ?? Reflect.makeVarArgs(functions.get(field)?.bind(this, context));
+    if (result == null && superClass != null) result = Std.isOfType(superClass, ScriptedClass) ? superClass.get(field) : Reflect.getProperty(superClass, field);
+    return result;
   }
 
   public function set(field:String, value:Dynamic):Dynamic
   {
-    variables.set(field, value);
+    if (variables.exists(field)) variables.set(field, value);
+    else if (superClass != null) Reflect.setProperty(superClass, field, value);
     return value;
+  }
+
+  public function toString():String
+  {
+    return 'ScriptedClass(${pack.join('.')}${pack.length > 0 ? '.' : ''}${name})';
   }
 }
 
@@ -40,19 +54,19 @@ class ScriptedClassInfo
   var pack:Array<String>;
   var name:String;
 
-  var memberFunctions:Map<String, ClassInstanceScriptedAction>;
-  var memberVariables:Map<String, Null<ClassInstanceScriptedAction>>;
+  var memberFunctions:Map<String, ScriptedInstanceFunction>;
+  var memberVariables:Map<String, Null<ScriptedAction>>;
 
-  var staticFunctions:Map<String, ScriptedAction>;
+  var staticFunctions:Map<String, ScriptedFunction>;
   var staticVariables:Map<String, Dynamic>;
 
   public function new(pack:Array<String>, name:String)
   {
     this.pack = pack;
     this.name = name;
-    this.memberFunctions = new Map<String, ClassInstanceScriptedAction>();
-    this.memberVariables = new Map<String, Null<ClassInstanceScriptedAction>>();
-    this.staticFunctions = new Map<String, ScriptedAction>();
+    this.memberFunctions = new Map<String, ScriptedInstanceFunction>();
+    this.memberVariables = new Map<String, Null<ScriptedAction>>();
+    this.staticFunctions = new Map<String, ScriptedFunction>();
     this.staticVariables = new Map<String, Dynamic>();
   }
 
@@ -61,9 +75,9 @@ class ScriptedClassInfo
     return new ScriptedClass(context, pack, name, memberFunctions, memberVariables);
   }
 
-  public function getStatic(field:String):Dynamic
+  public function getStatic(context:Context, field:String):Dynamic
   {
-    return staticVariables.get(field) ?? staticFunctions.get(field);
+    return staticVariables.get(field) ?? Reflect.makeVarArgs(staticFunctions.get(field).bind(context));
   }
 
   public function setStatic(field:String, value:Dynamic):Dynamic

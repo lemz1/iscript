@@ -15,7 +15,9 @@ class Compiler
 
   var stack:Array<String>;
   var baseIndex:Int;
-  var isInStatic:Bool;
+  var canAccessInstanceFields:Bool;
+
+  var traceInfo:{className:String, methodName:String};
 
   public function new()
   {
@@ -24,7 +26,8 @@ class Compiler
     this.moduleImports = new Map<Module, ModuleImport>();
     this.stack = [];
     this.baseIndex = 0;
-    this.isInStatic = false;
+    this.canAccessInstanceFields = false;
+    this.traceInfo = {className: '', methodName: ''};
   }
 
   public function compile(modules:Array<Module>):Context
@@ -34,7 +37,8 @@ class Compiler
     moduleImports.clear();
     stack = [];
     baseIndex = 0;
-    isInStatic = false;
+    canAccessInstanceFields = false;
+    traceInfo = {className: '', methodName: ''};
 
     registerScriptedTypes();
     validateModules();
@@ -55,90 +59,81 @@ class Compiler
         switch (type.type)
         {
           case MTClass(cls):
+            traceInfo.className = getClassPath(cls);
             var classInfo:ScriptedClassInfo = new ScriptedClassInfo(cls.pack, cls.name);
 
             for (field in cls.members.concat(cls.statics))
             {
+              traceInfo.methodName = field.name;
+
               switch (field.type)
               {
                 case CFVar(get, set, type, expr):
                   stack = [];
                   baseIndex = 0;
-                  isInStatic = field.access.contains(AStatic);
+                  canAccessInstanceFields = false;
 
                   var action:Null<ScriptedAction> = expr != null ? generateAction(module, cls, expr) : null;
+                  var initializeAction:Null<ScriptedAction> = null;
+                  if (action != null)
+                  {
+                    initializeAction = (context) -> {
+                      var oldBaseIndex:Int = context.stack.baseIndex;
+                      var oldLength:Int = context.stack.length;
+                      context.stack.baseIndex = context.stack.length;
+                      var result:Dynamic = action(context);
+                      context.stack.restore(oldBaseIndex, oldLength);
+                      return result;
+                    }
+                  }
 
                   if (field.access.contains(AStatic))
                   {
-                    var staticAction:Null<ScriptedAction> = null;
-                    if (action != null)
-                    {
-                      staticAction = (context) -> {
-                        var oldBaseIndex:Int = context.stack.baseIndex;
-                        var oldLength:Int = context.stack.length;
-                        context.stack.baseIndex = context.stack.length;
-                        var result:Dynamic = action(context);
-                        context.stack.restore(oldBaseIndex, oldLength);
-                        return result;
-                      }
-                    }
-
-                    classInfo.staticVariables.set(field.name, staticAction != null ? staticAction(context) : null);
+                    classInfo.staticVariables.set(field.name, initializeAction != null ? initializeAction(context) : null);
                   }
                   else
                   {
-                    var instanceAction:Null<ClassInstanceScriptedAction> = null;
-                    if (action != null)
-                    {
-                      instanceAction = (cls, context) -> {
-                        context.proxies.add(cls);
-                        var oldBaseIndex:Int = context.stack.baseIndex;
-                        var oldLength:Int = context.stack.length;
-                        context.stack.baseIndex = context.stack.length;
-                        var result:Dynamic = action(context);
-                        context.stack.restore(oldBaseIndex, oldLength);
-                        context.proxies.pop();
-                        return result;
-                      }
-                    }
-                    classInfo.memberVariables.set(field.name, instanceAction);
+                    classInfo.memberVariables.set(field.name, initializeAction);
                   }
 
                 case CFFunction(args, expr, params, ret):
                   stack = [for (arg in args) arg.name];
                   baseIndex = 0;
-                  isInStatic = field.access.contains(AStatic);
+                  canAccessInstanceFields = !field.access.contains(AStatic);
 
                   var action = generateAction(module, cls, expr);
 
-                  var argLength:Int = args.length;
                   if (field.access.contains(AStatic))
                   {
-                    var staticAction:ScriptedAction = (context) -> {
+                    var staticFunction:ScriptedFunction = (context, args) -> {
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
-                      context.stack.baseIndex = context.stack.length - argLength;
+                      context.stack.baseIndex = context.stack.length;
+                      for (arg in args)
+                        context.stack.push(arg);
                       var result:Dynamic = action(context);
                       context.stack.restore(oldBaseIndex, oldLength);
                       return result;
                     }
 
-                    classInfo.staticFunctions.set(field.name, staticAction);
+                    classInfo.staticFunctions.set(field.name, staticFunction);
                   }
                   else
                   {
-                    var instanceAction:ClassInstanceScriptedAction = (cls, context) -> {
+                    var instanceFunction:ScriptedInstanceFunction = (cls, context, args) -> {
                       context.proxies.add(cls);
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
-                      context.stack.baseIndex = context.stack.length - argLength;
+                      context.stack.baseIndex = context.stack.length;
+                      for (arg in args)
+                        context.stack.push(arg);
                       var result:Dynamic = action(context);
                       context.stack.restore(oldBaseIndex, oldLength);
                       context.proxies.pop();
                       return result;
                     }
 
-                    classInfo.memberFunctions.set(field.name, instanceAction);
+                    classInfo.memberFunctions.set(field.name, instanceFunction);
                   }
               }
             }
@@ -177,36 +172,53 @@ class Compiler
         }
 
       case EIdent(name):
-        if (name == 'this')
+        switch (name)
         {
-          if (isInStatic) return error('Cannot access this inside static', expr.pos, module);
-          return (context) -> context.curProxy;
-        }
-        var index:Int = stack.lastIndexOf(name);
-        if (index < baseIndex)
-        {
-          if (classHasField(cls, name, false))
-          {
-            if (isInStatic) return error('Cannot access instance field ${name} inside static', expr.pos, module);
-            return (context) -> {
-              return context.curProxy.get(name);
+          case 'this':
+            if (!canAccessInstanceFields) return error('Cannot access this here', expr.pos, module);
+            return (context) -> context.curProxy;
+
+          case 'super':
+            if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
+            if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
+            return (context) -> context.curProxy.superClass;
+
+          case 'trace':
+            var infos:haxe.PosInfos = getPosInfos(module, expr);
+            return (_) -> Reflect.makeVarArgs((args) -> {
+              var v:Dynamic = args.shift();
+              infos.customParams = args.length > 0 ? args : null;
+              return haxe.Log.trace(v, infos);
+            });
+
+          default:
+            var index:Int = stack.lastIndexOf(name);
+            if (index < baseIndex)
+            {
+              if (classHasField(cls, module, name, false))
+              {
+                if (!canAccessInstanceFields) return error('Cannot access instance field ${name} here', expr.pos, module);
+                return (context) -> {
+                  return context.curProxy.get(context, name);
+                }
+              }
+              else if (classHasField(cls, module, name, true))
+              {
+                var path:String = getClassPath(cls);
+                return (context) -> context.scriptedClassInfos.get(path).getStatic(context, name);
+              }
+              if (index == -1)
+              {
+                return error('Unknown identifier ${name}', expr.pos, module);
+              }
+              else
+              {
+                return error('Cannot access ${name} here', expr.pos, module);
+              }
             }
-          }
-          else if (classHasField(cls, name, true))
-          {
-            var path:String = getClassPath(cls);
-            return (context) -> context.scriptedClassInfos.get(path).getStatic(name);
-          }
-          if (index == -1)
-          {
-            return error('Unknown identifier ${name}', expr.pos, module);
-          }
-          else
-          {
-            return error('Cannot access ${name} here', expr.pos, module);
-          }
+            index -= baseIndex;
+            return (context) -> context.stack.get(index);
         }
-        return (context) -> context.stack.get(index);
 
       case EField(expr1, field, isSafe):
         var action1:ScriptedAction = generateAction(module, cls, expr1);
@@ -422,22 +434,40 @@ class Compiler
         }
 
       case ECall(expr1, args):
-        var action1:ScriptedAction = generateAction(module, cls, expr1);
         var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(module, cls, arg)];
-        return (context) -> {
-          for (action in actionArgs)
-            context.stack.push(action(context));
-          var result:Dynamic = action1(context)(context);
-          return result;
+        switch (expr1.expr)
+        {
+          case EIdent('super'):
+            if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
+            if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
+            var path:String = getPath(cls.superClass.pack, cls.superClass.name);
+            var superClass:Class<Dynamic> = Type.resolveClass(path);
+            return (context) -> {
+              var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
+              context.curProxy.superClass = Type.createInstance(superClass, args);
+              return null;
+            }
+
+          default:
+            var action1:ScriptedAction = generateAction(module, cls, expr1);
+            return (context) -> {
+              var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
+              var result:Dynamic = Reflect.callMethod(context.curProxy, action1(context), args);
+              if (context.breakLoop) context.breakLoop = false;
+              else if (context.returnOut) context.returnOut = false;
+              else if (context.continueLoop) context.continueLoop = false;
+              return result;
+            }
         }
 
       case ENew(path, args):
+        var resolvedClass:Class<Dynamic> = Type.resolveClass(getPath(path.pack, path.name));
         var actionArgs:Array<ScriptedAction> = [for (arg in args) generateAction(module, cls, arg)];
         return (context) -> {
           var oldLength:Int = context.stack.length;
           for (action in actionArgs)
             context.stack.push(action(context));
-          var result:Dynamic = null;
+          var result:Dynamic = Type.createInstance(resolvedClass, context.stack.stack.slice(oldLength, context.stack.length));
           context.stack.restore(context.stack.baseIndex, oldLength);
           return result;
         }
@@ -451,12 +481,13 @@ class Compiler
         var action1:ScriptedAction = generateAction(module, cls, expr1);
         stack.resize(oldStackLength);
         baseIndex = oldStackBaseIndex;
-        var argLength:Int = args.length;
-        var closure:ClassInstanceScriptedAction = (cls, context) -> {
+        var closure:ScriptedInstanceFunction = (cls, context, args) -> {
           context.proxies.add(cls);
           var oldBaseIndex:Int = context.stack.baseIndex;
           var oldLength:Int = context.stack.length;
-          context.stack.baseIndex = context.stack.length - argLength;
+          context.stack.baseIndex = context.stack.length;
+          for (arg in args)
+            context.stack.push(arg);
           var result:Dynamic = action1(context);
           context.stack.restore(oldBaseIndex, oldLength);
           context.proxies.pop();
@@ -466,14 +497,14 @@ class Compiler
         {
           stack.push(name);
           return (context) -> {
-            var boundClosure:ScriptedAction = closure.bind(context.curProxy);
+            var boundClosure:Dynamic = Reflect.makeVarArgs(closure.bind(context.curProxy, context));
             context.stack.push(boundClosure);
             return boundClosure;
           }
         }
         else
         {
-          return (context) -> closure.bind(context.curProxy);
+          return (context) -> Reflect.makeVarArgs(closure.bind(context.curProxy, context));
         }
 
       case EBlock(exprs):
@@ -863,11 +894,46 @@ class Compiler
     return null;
   }
 
-  function classHasField(cls:ClassType, name:String, isStatic:Bool):Bool
+  function classHasField(cls:ClassType, module:Module, name:String, isStatic:Bool):Bool
   {
     for (field in (isStatic ? cls.statics : cls.members))
       if (field.name == name) return true;
+    if (!isStatic && cls.superClass != null)
+    {
+      switch (resolveType(getPath(cls.superClass.pack, cls.superClass.name), module))
+      {
+        case RTNativeClass(cls):
+          for (field in Type.getInstanceFields(cls))
+            if (field == name) return true;
+
+        case RTScriptedType(type):
+          switch (type.type)
+          {
+            case MTClass(superClass):
+              for (field in superClass.members)
+                if (field.name == name) return true;
+            default:
+              throw 'Should not happen';
+          }
+
+        default:
+          throw 'Should not happen';
+      }
+    }
     return false;
+  }
+
+  function getPosInfos(module:Module, expr:Expr):haxe.PosInfos
+  {
+    var lineNumber:Int = 1;
+    for (i in 0...module.source.length)
+      if (module.source.charAt(i) == '\n' && i < expr.pos.min) lineNumber++;
+    return {
+      fileName: expr.pos.origin,
+      lineNumber: lineNumber,
+      className: traceInfo.className,
+      methodName: traceInfo.methodName
+    };
   }
 
   function getPath(pack:Array<String>, name:String):String
@@ -941,7 +1007,8 @@ class CompilerError extends haxe.Exception
 }
 
 typedef ScriptedAction = Context->Dynamic;
-typedef ClassInstanceScriptedAction = ScriptedClass->Context->Dynamic;
+typedef ScriptedFunction = Context->Array<Dynamic>->Dynamic;
+typedef ScriptedInstanceFunction = ScriptedClass->Context->Array<Dynamic>->Dynamic;
 
 typedef ModuleImport =
 {

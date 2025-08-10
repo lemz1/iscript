@@ -16,10 +16,16 @@ class TestSuite extends Test
     assertPass("
     package script;
 
-    class Math 
+    class Math
     {
-      public function add(a:Float, b:Float):Float 
+      public function new()
       {
+
+      }
+
+      public function add(a:Float, b:Float):Float
+      {
+        trace(a + b);
         return a + b;
       }
     }
@@ -37,15 +43,11 @@ class TestSuite extends Test
       @:privateAccess {
         var scriptedClass:ScriptedClass = context.createInstance('script.Math');
         var testCase:ScriptedAction = (context:Context) -> {
-          var oldBaseIndex:Int = context.stack.baseIndex;
-          var oldLength:Int = context.stack.length;
-          context.stack.push(5);
-          context.stack.push(15);
-          var result:Dynamic = scriptedClass.get('add')(context);
-          context.stack.restore(oldBaseIndex, oldLength);
+          var func:Dynamic = scriptedClass.get(context, 'add');
+          var result:Dynamic = Reflect.callMethod(context.curProxy, func, [5, 15]);
           return result;
         }
-        trace(testCase(context));
+        testCase(context);
       }
       Assert.pass();
     }

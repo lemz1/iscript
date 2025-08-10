@@ -1,5 +1,6 @@
 package iscript;
 
+@:allow(iscript.Compiler)
 class Stack
 {
   public var length(get, never):Int;
@@ -36,7 +37,7 @@ class Stack
 
   public function restore(oldBaseIndex:Int, oldLength:Int):Void
   {
-    if (stack.length < oldLength) throw 'wtf?';
+    if (stack.length < oldLength) throw 'Old stack length cannot be bigger than current stack length';
     stack.resize(oldLength);
     baseIndex = oldBaseIndex;
   }

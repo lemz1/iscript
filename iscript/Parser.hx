@@ -1110,6 +1110,7 @@ class Parser
           var argName:String = switch (curToken.token)
           {
             case TKIdent(name):
+              nextToken();
               name;
             default:
               error('Expected an argument name but got ${curToken.token.toString()}', curToken.pos);
@@ -1133,6 +1134,9 @@ class Parser
               type: argType,
               expr: argExpr
             });
+
+          if (!maybe(TKComma)) break;
+          nextToken();
         }
         ensure(TKPClosed);
         nextToken();
@@ -1147,6 +1151,26 @@ class Parser
         var expr:Expr = parseExpr();
 
         return makeExpr(EFunction(args, expr, name, ret), pos.min, expr.pos.max);
+
+      case 'new':
+        nextToken();
+        var path:TypePath = parseTypePath();
+
+        ensure(TKPOpen);
+        nextToken();
+        var args:Array<Expr> = [];
+        while (!maybe(TKPClosed))
+        {
+          var arg:Expr = parseExpr();
+          args.push(arg);
+          if (!maybe(TKComma)) break;
+          nextToken();
+        }
+        ensure(TKPClosed);
+        pos.max = curToken.pos.max;
+        nextToken();
+
+        return makeExpr(ENew(path, args), pos.min, pos.max);
 
       default:
         nextToken();
