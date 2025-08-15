@@ -30,9 +30,15 @@ class ScriptedClass
 
   public function get(context:Context, field:String):Null<Dynamic>
   {
-    var result:Null<Dynamic> = variables.get(field) ?? Reflect.makeVarArgs(functions.get(field)?.bind(this, context));
-    if (result == null && superClass != null) result = Std.isOfType(superClass, ScriptedClass) ? superClass.get(field) : Reflect.getProperty(superClass, field);
-    return result;
+    var member:Null<Dynamic> = variables.get(field);
+    if (member != null) return member;
+
+    var fun:Null<ScriptedInstanceFunction> = functions.get(field);
+    if (fun != null) return Reflect.makeVarArgs(fun.bind(this, context));
+
+    if (superClass != null) return Std.isOfType(superClass, ScriptedClass) ? superClass.get(field) : Reflect.getProperty(superClass, field);
+
+    return null;
   }
 
   public function set(field:String, value:Dynamic):Dynamic
