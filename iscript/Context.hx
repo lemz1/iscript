@@ -25,9 +25,9 @@ class Context
     this.continueLoop = false;
   }
 
-  public function createInstance(path:String):ScriptedClass
+  public function createInstance(path:String, args:Array<Dynamic>):ScriptedClass
   {
-    return scriptedClassInfos.get(path).createInstance(this);
+    return scriptedClassInfos.get(path).createInstance(this, args);
   }
 
   function get_curProxy():Null<ScriptedClass>

@@ -13,7 +13,7 @@ class ScriptedClass
 
   var superClass:Null<Dynamic>;
 
-  public function new(context:Context, pack:Array<String>, name:String, functions:Map<String, ScriptedInstanceFunction>,
+  public function new(context:Context, args:Array<Dynamic>, pack:Array<String>, name:String, functions:Map<String, ScriptedInstanceFunction>,
       variables:Map<String, Null<ScriptedAction>>)
   {
     this.pack = pack;
@@ -25,7 +25,7 @@ class ScriptedClass
     for (key => action in variables)
       this.variables.set(key, action != null ? action(context) : null);
 
-    functions.get('new')(this, context, []);
+    functions.get('new')(this, context, args);
   }
 
   public function get(context:Context, field:String):Null<Dynamic>
@@ -36,7 +36,7 @@ class ScriptedClass
     var fun:Null<ScriptedInstanceFunction> = functions.get(field);
     if (fun != null) return Reflect.makeVarArgs(fun.bind(this, context));
 
-    if (superClass != null) return Std.isOfType(superClass, ScriptedClass) ? superClass.get(field) : Reflect.getProperty(superClass, field);
+    if (superClass != null) return Std.isOfType(superClass, ScriptedClass) ? superClass.get(context, field) : Reflect.getProperty(superClass, field);
 
     return null;
   }
@@ -44,7 +44,7 @@ class ScriptedClass
   public function set(field:String, value:Dynamic):Dynamic
   {
     if (variables.exists(field)) variables.set(field, value);
-    else if (superClass != null) Reflect.setProperty(superClass, field, value);
+    else if (superClass != null) Std.isOfType(superClass, ScriptedClass) ? superClass.set(field, value) : Reflect.setProperty(superClass, field, value);
     return value;
   }
 
@@ -76,9 +76,9 @@ class ScriptedClassInfo
     this.staticVariables = new Map<String, Dynamic>();
   }
 
-  public function createInstance(context:Context):ScriptedClass
+  public function createInstance(context:Context, args:Array<Dynamic>):ScriptedClass
   {
-    return new ScriptedClass(context, pack, name, memberFunctions, memberVariables);
+    return new ScriptedClass(context, args, pack, name, memberFunctions, memberVariables);
   }
 
   public function getStatic(context:Context, field:String):Dynamic

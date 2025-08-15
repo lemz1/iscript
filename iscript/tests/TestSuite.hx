@@ -41,7 +41,7 @@ class TestSuite extends Test
       var compiler:Compiler = new Compiler();
       var context:Context = compiler.compile([module]);
       @:privateAccess {
-        var scriptedClass:ScriptedClass = context.createInstance('script.Math');
+        var scriptedClass:ScriptedClass = context.createInstance('script.Math', []);
         var testCase:ScriptedAction = (context:Context) -> {
           var func:Dynamic = scriptedClass.get(context, 'add');
           var result:Dynamic = Reflect.callMethod(context.curProxy, func, [5, 15]);

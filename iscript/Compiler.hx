@@ -171,67 +171,11 @@ class Compiler
             return (_) -> value;
         }
 
-      case EIdent(name):
-        switch (name)
-        {
-          case 'this':
-            if (!canAccessInstanceFields) return error('Cannot access this here', expr.pos, module);
-            return (context) -> context.curProxy;
+      case EIdent(_):
+        return getFieldAction(expr, module, cls);
 
-          case 'super':
-            if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
-            if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
-            return (context) -> context.curProxy.superClass;
-
-          case 'trace':
-            var infos:haxe.PosInfos = getPosInfos(module, expr);
-            return (_) -> Reflect.makeVarArgs((args) -> {
-              var v:Dynamic = args.shift();
-              infos.customParams = args.length > 0 ? args : null;
-              return haxe.Log.trace(v, infos);
-            });
-
-          default:
-            var index:Int = stack.lastIndexOf(name);
-            if (index < baseIndex)
-            {
-              if (classHasField(cls, module, name, false))
-              {
-                if (!canAccessInstanceFields) return error('Cannot access instance field ${name} here', expr.pos, module);
-                return (context) -> {
-                  return context.curProxy.get(context, name);
-                }
-              }
-              else if (classHasField(cls, module, name, true))
-              {
-                var path:String = getClassPath(cls);
-                return (context) -> context.scriptedClassInfos.get(path).getStatic(context, name);
-              }
-              if (index == -1)
-              {
-                return error('Unknown identifier ${name}', expr.pos, module);
-              }
-              else
-              {
-                return error('Cannot access ${name} here', expr.pos, module);
-              }
-            }
-            index -= baseIndex;
-            return (context) -> context.stack.get(index);
-        }
-
-      case EField(expr1, field, isSafe):
-        var action1:ScriptedAction = generateAction(module, cls, expr1);
-        return (context) -> {
-          var object:Dynamic = action1(context);
-          if (object == null)
-          {
-            if (isSafe) return null;
-            else
-              throw error('Field access on null', expr1.pos, module);
-          }
-          return Std.isOfType(object, ScriptedClass) ? object.get(field) : Reflect.getProperty(object, field);
-        };
+      case EField(_, _, _):
+        return getFieldAction(expr, module, cls);
 
       case EVars(vars):
         var actions:Array<ScriptedAction> = [];
@@ -253,52 +197,26 @@ class Compiler
 
           switch (expr1.expr)
           {
-            case EIdent(name):
-              var assignee:Int = stack.lastIndexOf(name);
+            case EIdent(_) | EField(_, _, _):
+              if (op == '=') return setFieldAction(expr1, action2, module, cls);
 
+              var fieldAction:ScriptedAction = getFieldAction(expr1, module, cls);
               switch (op)
               {
-                case '=': return (context) -> context.stack.set(assignee, action2(context));
-                case '+=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) + action2(context));
-                case '-=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) - action2(context));
-                case '*=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) * action2(context));
-                case '/=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) / action2(context));
-                case '&=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) & action2(context));
-                case '|=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) | action2(context));
-                case '^=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) ^ action2(context));
-                case '%=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) % action2(context));
-                case '??=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) ?? action2(context));
-                case '>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >> action2(context));
-                case '<<=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) << action2(context));
-                case '>>>=': return (context) -> context.stack.set(assignee, context.stack.get(assignee) >>> action2(context));
+                case '+=': return setFieldAction(expr1, (context) -> fieldAction(context) + action2(context), module, cls);
+                case '-=': return setFieldAction(expr1, (context) -> fieldAction(context) - action2(context), module, cls);
+                case '*=': return setFieldAction(expr1, (context) -> fieldAction(context) * action2(context), module, cls);
+                case '/=': return setFieldAction(expr1, (context) -> fieldAction(context) / action2(context), module, cls);
+                case '&=': return setFieldAction(expr1, (context) -> fieldAction(context) & action2(context), module, cls);
+                case '|=': return setFieldAction(expr1, (context) -> fieldAction(context) | action2(context), module, cls);
+                case '^=': return setFieldAction(expr1, (context) -> fieldAction(context) ^ action2(context), module, cls);
+                case '%=': return setFieldAction(expr1, (context) -> fieldAction(context) % action2(context), module, cls);
+                case '??=': return setFieldAction(expr1, (context) -> fieldAction(context) ?? action2(context), module, cls);
+                case '>>=': return setFieldAction(expr1, (context) -> fieldAction(context) >> action2(context), module, cls);
+                case '<<=': return setFieldAction(expr1, (context) -> fieldAction(context) << action2(context), module, cls);
+                case '>>>=': return setFieldAction(expr1, (context) -> fieldAction(context) >>> action2(context), module, cls);
                 default: throw 'Unknown binop: ${op}';
               }
-
-            case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(module, cls, expr2);
-              var valueAction:(Context, Dynamic) -> Dynamic = switch (op)
-              {
-                case '=': (context, _) -> action2(context);
-                case '+=': (context, value) -> value + action2(context);
-                case '-=': (context, value) -> value - action2(context);
-                case '*=': (context, value) -> value * action2(context);
-                case '/=': (context, value) -> value / action2(context);
-                case '&=': (context, value) -> value & action2(context);
-                case '|=': (context, value) -> value | action2(context);
-                case '^=': (context, value) -> value ^ action2(context);
-                case '%=': (context, value) -> value % action2(context);
-                case '??=': (context, value) -> value ?? action2(context);
-                case '>>=': (context, value) -> value >> action2(context);
-                case '<<=': (context, value) -> value << action2(context);
-                case '>>>=': (context, value) -> value >>> action2(context);
-                default: throw 'Unknown binop: ${op}';
-              }
-              return (context) -> {
-                var object:Dynamic = assigneeAction(context);
-                var value:Dynamic = valueAction(context, Reflect.getProperty(object, field));
-                Reflect.setProperty(object, field, value);
-                return value;
-              };
 
             default:
               return error('Expected a variable or field', expr1.pos, module);
@@ -342,52 +260,29 @@ class Compiler
         {
           switch (expr1.expr)
           {
-            case EIdent(name):
-              var assignee:Int = stack.lastIndexOf(name);
+            case EIdent(_) | EField(_, _, _):
+              var fieldAction:ScriptedAction = getFieldAction(expr1, module, cls);
+
               var valueAction:Dynamic->Dynamic = switch (op)
               {
                 case '++': (value) -> value + 1;
                 case '--': (value) -> value - 1;
                 default: throw 'Unknown unop: ${op}';
-              }
-              if (postfix)
-              {
-                return (context) -> {
-                  var value:Dynamic = context.stack.get(assignee);
-                  context.stack.set(assignee, valueAction(value));
-                  return value;
-                }
-              }
-              else
-              {
-                return (context) -> context.stack.set(assignee, valueAction(context.stack.get(assignee)));
               }
 
-            case EField(expr2, field, _):
-              var assigneeAction:ScriptedAction = generateAction(module, cls, expr2);
-              var valueAction:Dynamic->Dynamic = switch (op)
-              {
-                case '++': (value) -> value + 1;
-                case '--': (value) -> value - 1;
-                default: throw 'Unknown unop: ${op}';
-              }
+              var fieldSetAction:ScriptedAction = setFieldAction(expr1, (context) -> valueAction(fieldAction(context)), module, cls);
+
               if (postfix)
               {
                 return (context) -> {
-                  var object:Dynamic = assigneeAction(context);
-                  var value:Dynamic = Reflect.getProperty(object, field);
-                  Reflect.setProperty(object, field, valueAction(value));
+                  var value:Dynamic = fieldAction(context);
+                  fieldSetAction(context);
                   return value;
                 }
               }
               else
               {
-                return (context) -> {
-                  var object:Dynamic = assigneeAction(context);
-                  var value:Dynamic = valueAction(Reflect.getProperty(object, field));
-                  Reflect.setProperty(object, field, value);
-                  return value;
-                }
+                return fieldSetAction;
               }
 
             default:
@@ -441,11 +336,35 @@ class Compiler
             if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
             if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
             var path:String = getPath(cls.superClass.pack, cls.superClass.name);
-            var superClass:Class<Dynamic> = Type.resolveClass(path);
-            return (context) -> {
-              var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
-              context.curProxy.superClass = Type.createInstance(superClass, args);
-              return null;
+            var superType:ResolvedType = resolveType(path, module);
+            switch (superType)
+            {
+              case RTNativeClass(superClass):
+                return (context) -> {
+                  var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
+                  context.curProxy.superClass = Type.createInstance(superClass, args);
+                  return null;
+                }
+
+              case RTScriptedType(type):
+                switch (type.type)
+                {
+                  case MTClass(_):
+                    return (context) -> {
+                      var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
+                      context.curProxy.superClass = context.scriptedClassInfos.get(path).createInstance(context, args);
+                      return null;
+                    }
+
+                  case MTTypedef(_):
+                    return error('TODO', expr.pos, module);
+
+                  default:
+                    throw 'Should not happen';
+                }
+
+              default:
+                throw 'Should not happen';
             }
 
           default:
@@ -738,7 +657,27 @@ class Compiler
             if (cls.superClass != null)
             {
               var path:String = getPath(cls.superClass.pack, cls.superClass.name);
-              if (resolveType(path, module) == null) error('Could not resolve super class ${path}', type.pos, module);
+              var superType:Null<ResolvedType> = resolveType(path, module);
+              if (superType == null) error('Could not resolve super class ${path}', type.pos, module);
+              switch (superType)
+              {
+                case RTNativeEnum(_):
+                  error('Cannot extend enum', type.pos, module);
+
+                case RTScriptedType(scriptedType):
+                  switch (scriptedType.type)
+                  {
+                    case MTEnum(_):
+                      error('Cannot extend enum', type.pos, module);
+
+                    case MTTypedef(def):
+                      error('TODO', type.pos, module);
+
+                    default:
+                  }
+
+                default:
+              }
             }
 
             for (intface in cls.interfaces)
@@ -892,6 +831,121 @@ class Compiler
     }
 
     return null;
+  }
+
+  function getFieldAction(expr:Expr, module:Module, cls:ClassType):ScriptedAction
+  {
+    switch (expr.expr)
+    {
+      case EIdent(name):
+        switch (name)
+        {
+          case 'this':
+            if (!canAccessInstanceFields) return error('Cannot access this here', expr.pos, module);
+            return (context) -> context.curProxy;
+
+          case 'super':
+            if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
+            if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
+            return (context) -> context.curProxy.superClass;
+
+          case 'trace':
+            var infos:haxe.PosInfos = getPosInfos(module, expr);
+            return (_) -> Reflect.makeVarArgs((args) -> {
+              var v:Dynamic = args.shift();
+              infos.customParams = args.length > 0 ? args : null;
+              return haxe.Log.trace(v, infos);
+            });
+
+          default:
+            var index:Int = stack.lastIndexOf(name);
+            if (index < baseIndex)
+            {
+              if (classHasField(cls, module, name, false))
+              {
+                if (!canAccessInstanceFields) return error('Cannot access instance field ${name} here', expr.pos, module);
+                return (context) -> context.curProxy.get(context, name);
+              }
+              else if (classHasField(cls, module, name, true))
+              {
+                var path:String = getClassPath(cls);
+                return (context) -> context.scriptedClassInfos.get(path).getStatic(context, name);
+              }
+              if (index == -1)
+              {
+                return error('Unknown identifier ${name}', expr.pos, module);
+              }
+              else
+              {
+                return error('Cannot access ${name} here', expr.pos, module);
+              }
+            }
+            index -= baseIndex;
+            return (context) -> context.stack.get(index);
+        }
+
+      case EField(expr1, field, isSafe):
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
+        return (context) -> {
+          var object:Dynamic = action1(context);
+          if (object == null)
+          {
+            if (isSafe) return null;
+            else
+              throw error('Field access on null', expr1.pos, module);
+          }
+          return Std.isOfType(object, ScriptedClass) ? object.get(context, field) : Reflect.getProperty(object, field);
+        }
+
+      default:
+        throw 'Should not happen';
+    }
+  }
+
+  function setFieldAction(expr:Expr, action:ScriptedAction, module:Module, cls:ClassType):ScriptedAction
+  {
+    switch (expr.expr)
+    {
+      case EIdent(name):
+        var index:Int = stack.lastIndexOf(name);
+        if (index < baseIndex)
+        {
+          if (classHasField(cls, module, name, false))
+          {
+            if (!canAccessInstanceFields) return error('Cannot access instance field ${name} here', expr.pos, module);
+            return (context) -> context.curProxy.set(name, action(context));
+          }
+          else if (classHasField(cls, module, name, true))
+          {
+            var path:String = getClassPath(cls);
+            return (context) -> context.scriptedClassInfos.get(path).setStatic(name, action(context));
+          }
+          if (index == -1)
+          {
+            return error('Unknown identifier ${name}', expr.pos, module);
+          }
+          else
+          {
+            return error('Cannot access ${name} here', expr.pos, module);
+          }
+        }
+        index -= baseIndex;
+        return (context) -> context.stack.set(index, action(context));
+
+      case EField(expr1, field, _):
+        var assigneeAction:ScriptedAction = generateAction(module, cls, expr1);
+        return (context) -> {
+          var object:Dynamic = assigneeAction(context);
+          var value:Dynamic = action(context);
+          if (Std.isOfType(object, ScriptedClass)) object.set(field, value);
+          else
+            Reflect.setProperty(object, field, value);
+          return value;
+        }
+
+      default:
+        throw 'Should not happen';
+    }
   }
 
   function classHasField(cls:ClassType, module:Module, name:String, isStatic:Bool):Bool
