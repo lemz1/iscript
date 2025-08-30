@@ -575,7 +575,192 @@ class Compiler
         }
 
       case ESwitch(expr1, cases, defaultExpr):
-        return error('TODO', expr.pos, module);
+        var action1:ScriptedAction = generateAction(module, cls, expr1);
+        var caseActions:Array<ScriptedAction> = [];
+        var caseChecks:Array<Context->Dynamic->Bool> = [];
+        var caseActions:Array<ScriptedAction> = [];
+        for (case1 in cases)
+        {
+          for (value in case1.values)
+          {
+            switch (value.expr)
+            {
+              case EIdent(name):
+                return error('TODO', value.pos, module);
+
+              case EField(expr1, field, _):
+                var constr:String = field;
+                var path:Null<String> = getTypePath(expr1);
+                if (path == null) return error('Expected a type path', expr1.pos, module);
+                var type:ResolvedType = resolveType(path, module);
+
+                var guardAction:ScriptedAction = case1.guard != null ? generateAction(module, cls, case1.guard) : (_) -> true;
+
+                switch (type)
+                {
+                  case RTNativeEnum(enm):
+                    caseChecks.push((context, value) -> {
+                      if (Type.getEnumName(Type.getEnum(value)) != Type.getEnumName(enm)) return false;
+                      if (Type.enumConstructor(value) != constr) return false;
+                      return true;
+                    });
+
+                  case RTScriptedType(scriptedType):
+                    switch (scriptedType.type)
+                    {
+                      case MTEnum(enm):
+                        var pack:Array<String> = enm.pack;
+                        var name:String = enm.name;
+                        caseChecks.push((context, value:ScriptedEnum) -> {
+                          if (value.pack.length != pack.length) return false;
+                          for (i in 0...pack.length)
+                            if (value.pack[i] != pack[i]) return false;
+                          if (value.name != name) return false;
+                          if (value.constr != constr) return false;
+                          if (!guardAction(context)) return false;
+                          return true;
+                        });
+
+                      default:
+                        throw 'Should not happen';
+                    }
+
+                  default:
+                    throw 'Should not happen';
+                }
+
+                caseActions.push(generateAction(module, cls, case1.expr));
+
+              case ECall(expr1, args):
+                var constr:String = switch (expr1.expr)
+                {
+                  case EIdent(name):
+                    expr1 = null;
+                    name;
+
+                  case EField(expr2, field, _):
+                    expr1 = expr2;
+                    field;
+
+                  default:
+                    throw 'Should not happen';
+                }
+                var path:Null<String> = getTypePath(expr1);
+                if (path == null) return error('Expected a type path', expr1.pos, module);
+                var type:ResolvedType = resolveType(path, module);
+
+                var oldStackLength:Int = stack.length;
+                var enumChecks:Array<EnumCheck> = [];
+                for (arg in args)
+                {
+                  switch (arg.expr)
+                  {
+                    case EIdent(name):
+                      if (name == '_')
+                      {
+                        enumChecks.push(ECNone);
+                      }
+                      else
+                      {
+                        enumChecks.push(ECIdent);
+                        stack.push(name);
+                      }
+
+                    default:
+                      enumChecks.push(ECAction(generateAction(module, cls, arg)));
+                  }
+                }
+                var guardAction:ScriptedAction = case1.guard != null ? generateAction(module, cls, case1.guard) : (_) -> true;
+                caseActions.push(generateAction(module, cls, case1.expr));
+                stack.resize(oldStackLength);
+
+                switch (type)
+                {
+                  case RTNativeEnum(enm):
+                    caseChecks.push((context, value) -> {
+                      if (Type.getEnumName(Type.getEnum(value)) != Type.getEnumName(enm)) return false;
+                      if (Type.enumConstructor(value) != constr) return false;
+                      var params:Array<Dynamic> = Type.enumParameters(value);
+                      if (params.length != enumChecks.length) return false;
+                      for (i in 0...params.length)
+                      {
+                        switch (enumChecks[i])
+                        {
+                          case ECNone:
+
+                          case ECIdent:
+                            context.stack.push(params[i]);
+
+                          case ECAction(action):
+                            if (params[i] != action(context)) return false;
+                        }
+                      }
+                      return true;
+                    });
+
+                  case RTScriptedType(scriptedType):
+                    switch (scriptedType.type)
+                    {
+                      case MTEnum(enm):
+                        var pack:Array<String> = enm.pack;
+                        var name:String = enm.name;
+                        caseChecks.push((context, value:ScriptedEnum) -> {
+                          if (value.pack.length != pack.length) return false;
+                          for (i in 0...pack.length)
+                            if (value.pack[i] != pack[i]) return false;
+                          if (value.name != name) return false;
+                          if (value.constr != constr) return false;
+                          if (value.values.length != enumChecks.length) return false;
+                          for (i in 0...value.values.length)
+                          {
+                            switch (enumChecks[i])
+                            {
+                              case ECNone:
+
+                              case ECIdent:
+                                context.stack.push(value.values[i]);
+
+                              case ECAction(action):
+                                if (value.values[i] != action(context)) return false;
+                            }
+                          }
+                          if (!guardAction(context)) return false;
+                          return true;
+                        });
+
+                      default:
+                        throw 'Should not happen';
+                    }
+
+                  default:
+                    throw 'Should not happen';
+                }
+
+              default:
+                throw 'Should not happen';
+            }
+          }
+        }
+
+        if (defaultExpr != null)
+        {
+          var defaultAction:ScriptedAction = generateAction(module, cls, defaultExpr);
+          return (context) -> {
+            var value:Dynamic = action1(context);
+            for (i in 0...caseActions.length)
+              if (caseChecks[i](context, value)) return caseActions[i](context);
+            return defaultAction(context);
+          }
+        }
+        else
+        {
+          return (context) -> {
+            var value:Dynamic = action1(context);
+            for (i in 0...caseActions.length)
+              if (caseChecks[i](context, value)) return caseActions[i](context);
+            return null;
+          }
+        }
 
       case ETry(expr1, name, catchExpr, type):
         var oldStackLength:Int = stack.length;
@@ -742,6 +927,8 @@ class Compiler
             if (!canHavePackage) error('Package must be at the top of the module', type.pos, module);
             if (gotPackage) error('Can only have one package in a module', type.pos, module);
             gotPackage = true;
+            for (i in 0...pack.length)
+              imports.starImports.push(pack.slice(0, i + 1).join('.'));
 
           case MTImport(path, star, name):
             if (star)
@@ -798,10 +985,10 @@ class Compiler
 
   function resolveType(path:String, module:Module):Null<ResolvedType>
   {
-    var type:Null<Class<Dynamic>> = Type.resolveClass(path);
-    if (type != null) return RTNativeClass(type);
     var type:Null<Enum<Dynamic>> = Type.resolveEnum(path);
     if (type != null) return RTNativeEnum(type);
+    var type:Null<Class<Dynamic>> = Type.resolveClass(path);
+    if (type != null) return RTNativeClass(type);
     var type:Null<ModuleType> = scriptedTypes.get(path);
     if (type != null) return RTScriptedType(type);
 
@@ -810,27 +997,50 @@ class Compiler
       var importedPath:Null<String> = moduleImports.get(module).imports.get(path);
       if (importedPath != null)
       {
-        var type:Null<Class<Dynamic>> = Type.resolveClass(importedPath);
-        if (type != null) return RTNativeClass(type);
         var type:Null<Enum<Dynamic>> = Type.resolveEnum(importedPath);
         if (type != null) return RTNativeEnum(type);
+        var type:Null<Class<Dynamic>> = Type.resolveClass(importedPath);
+        if (type != null) return RTNativeClass(type);
         var type:Null<ModuleType> = scriptedTypes.get(importedPath);
         if (type != null) return RTScriptedType(type);
       }
 
       for (starPack in moduleImports.get(module).starImports)
       {
-        var starPath:String = starPack + path;
-        var type:Null<Class<Dynamic>> = Type.resolveClass(starPath);
-        if (type != null) return RTNativeClass(type);
+        var starPath:String = '${starPack}.${path}';
         var type:Null<Enum<Dynamic>> = Type.resolveEnum(starPath);
         if (type != null) return RTNativeEnum(type);
+        var type:Null<Class<Dynamic>> = Type.resolveClass(starPath);
+        if (type != null) return RTNativeClass(type);
         var type:Null<ModuleType> = scriptedTypes.get(starPath);
         if (type != null) return RTScriptedType(type);
       }
     }
 
     return null;
+  }
+
+  function getTypePath(expr:Expr):Null<String>
+  {
+    var pack:Array<String> = [];
+    while (expr != null)
+    {
+      switch (expr.expr)
+      {
+        case EIdent(name):
+          pack.insert(0, name);
+          expr = null;
+
+        case EField(expr1, field, _):
+          pack.insert(0, field);
+          expr = expr1;
+
+        default:
+          return null;
+      }
+    }
+    var name:String = pack.pop();
+    return getPath(pack, name);
   }
 
   function getFieldAction(expr:Expr, module:Module, cls:ClassType):ScriptedAction
@@ -885,6 +1095,81 @@ class Compiler
         }
 
       case EField(expr1, field, isSafe):
+        var path:Null<String> = getTypePath(expr1);
+        if (path != null)
+        {
+          var type:Null<ResolvedType> = resolveType(path, module);
+          if (type != null)
+          {
+            switch (type)
+            {
+              case RTNativeClass(cls1):
+                if (Reflect.hasField(cls1, field))
+                {
+                  return (context) -> Reflect.field(cls1, field);
+                }
+                else
+                {
+                  return error('Class ${path} does not have static field ${field}', expr.pos, module);
+                }
+
+              case RTNativeEnum(enm):
+                if (Reflect.hasField(enm, field))
+                {
+                  return (context) -> Reflect.field(enm, field);
+                }
+                else
+                {
+                  return error('Enum ${path} does not have field ${field}', expr.pos, module);
+                }
+
+              case RTScriptedType(scriptedType):
+                switch (scriptedType.type)
+                {
+                  case MTClass(cls1):
+                    if (classHasField(cls1, module, field, true))
+                    {
+                      var classPath:String = getClassPath(cls1);
+                      return (context) -> context.scriptedClassInfos.get(classPath).getStatic(context, field);
+                    }
+                    else
+                    {
+                      return error('Scripted class ${path} does not have static field ${field}', expr.pos, module);
+                    }
+
+                  case MTEnum(enm):
+                    for (enumField in enm.fields)
+                    {
+                      if (enumField.name == field)
+                      {
+                        var pack:Array<String> = enm.pack;
+                        var name:String = enm.name;
+                        if (enumField.args.length == 0)
+                        {
+                          return (context) -> new ScriptedEnum(pack, name, field, []);
+                        }
+                        else
+                        {
+                          var enumConstructor = Reflect.makeVarArgs((args:Array<Dynamic>) -> new ScriptedEnum(pack, name, field, args));
+                          return (context) -> enumConstructor;
+                        }
+                      }
+                    }
+                    return error('Scripted enum ${path} does not have field ${field}', expr.pos, module);
+
+                  case MTTypedef(_):
+                    return error('Typedefs do not have fields', expr.pos, module);
+
+                  default:
+                    throw 'Should not happen';
+                }
+
+              default:
+                return error('Type ${path} is not a class or enum', expr.pos, module);
+            }
+          }
+        }
+
         var action1:ScriptedAction = generateAction(module, cls, expr1);
         return (context) -> {
           var object:Dynamic = action1(context);
@@ -1075,4 +1360,11 @@ private enum ResolvedType
   RTNativeClass(cls:Class<Dynamic>);
   RTNativeEnum(enm:Enum<Dynamic>);
   RTScriptedType(type:ModuleType);
+}
+
+private enum EnumCheck
+{
+  ECNone;
+  ECIdent;
+  ECAction(action:ScriptedAction);
 }

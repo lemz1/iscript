@@ -1,6 +1,6 @@
 package iscript.tests;
 
-import iscript.Compiler.ScriptedAction;
+import iscript.Compiler;
 import iscript.Expr;
 import iscript.Parser;
 import iscript.Lexer;

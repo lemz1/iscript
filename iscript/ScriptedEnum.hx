@@ -1,13 +1,24 @@
 package iscript;
 
+@:allow(iscript.Compiler)
 class ScriptedEnum
 {
-  public var pack(default, null):Array<String>;
-  public var name(default, null):String;
+  var pack:Array<String>;
+  var name:String;
 
-  public function new(pack:Array<String>, name:String)
+  var constr:String;
+  var values:Array<Dynamic>;
+
+  public function new(pack:Array<String>, name:String, constr:String, values:Array<Dynamic>)
   {
     this.pack = pack;
     this.name = name;
+    this.constr = constr;
+    this.values = values;
+  }
+
+  public function toString():String
+  {
+    return 'iscript.ScriptedEnum(${pack.join('.')}${pack.length > 0 ? '.' : ''}${name}.${constr}${values.length > 0 ? '(${values.join(', ')})' : ''})';
   }
 }

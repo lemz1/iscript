@@ -112,7 +112,7 @@ typedef ObjectField =
 typedef Case =
 {
   values:Array<Expr>,
-  expr:Expr,
+  expr:Expr, // guranteed to be an EBlock
   ?guard:Expr,
 }
 

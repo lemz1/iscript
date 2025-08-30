@@ -50,7 +50,7 @@ class ScriptedClass
 
   public function toString():String
   {
-    return 'ScriptedClass(${pack.join('.')}${pack.length > 0 ? '.' : ''}${name})';
+    return 'iscript.ScriptedClass(${pack.join('.')}${pack.length > 0 ? '.' : ''}${name})';
   }
 }
 
