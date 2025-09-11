@@ -1,4 +1,4 @@
-package iscript;
+package iscript.tools;
 
 import iscript.Expr;
 

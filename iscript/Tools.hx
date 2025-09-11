@@ -1,8 +1,8 @@
 package iscript;
 
-typedef TComplexTypeTools = iscript.ComplexTypeTools;
-typedef TExprTools = iscript.ExprTools;
-typedef TMetadataTools = iscript.MetadataTools;
-typedef TModuleTypeTools = iscript.ModuleTypeTools;
-typedef TTokenTools = iscript.TokenTools;
-typedef TTypePathTools = iscript.TypePathTools;
+typedef TComplexTypeTools = iscript.tools.ComplexTypeTools;
+typedef TExprTools = iscript.tools.ExprTools;
+typedef TMetadataTools = iscript.tools.MetadataTools;
+typedef TModuleTypeTools = iscript.tools.ModuleTypeTools;
+typedef TTokenTools = iscript.tools.TokenTools;
+typedef TTypePathTools = iscript.tools.TypePathTools;
