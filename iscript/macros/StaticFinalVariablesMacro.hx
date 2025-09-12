@@ -18,15 +18,16 @@ class StaticFinalVariablesMacro
       {
         switch (type)
         {
-          case TInst(_.get() => cls, _) | TAbstract(_.get().impl?.get() => cls, _) if (cls != null):
+          case TInst(_.get() => cls, _):
             var path:String = fullPath(cls.pack, cls.name);
             var staticFinalVariables:Array<String> = [];
             for (field in cls.statics.get())
             {
-              if (!field.isFinal) continue;
               switch (field.kind)
               {
-                case FVar(_, _):
+                case FVar(read, write):
+                  // for enum abstracts we allow non-final variables if the getter is inline and the setter is never
+                  if (!field.isFinal && !(read.match(AccInline) && write.match(AccNever))) continue;
                   staticFinalVariables.push(field.name);
 
                 default:
