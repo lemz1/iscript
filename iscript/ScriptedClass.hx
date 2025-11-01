@@ -3,6 +3,7 @@ package iscript;
 import iscript.Compiler;
 
 @:allow(iscript.Compiler)
+@:allow(iscript.ScriptedClassInfo)
 class ScriptedClass
 {
   var pack:Array<String>;
@@ -76,9 +77,11 @@ class ScriptedClassInfo
     this.staticVariables = new Map<String, Dynamic>();
   }
 
-  public function createInstance(context:Context, args:Array<Dynamic>):ScriptedClass
+  public function createInstance(context:Context, args:Array<Dynamic>):Dynamic
   {
-    return new ScriptedClass(context, args, pack, name, memberFunctions, memberVariables);
+    var scriptedClass = new ScriptedClass(context, args, pack, name, memberFunctions, memberVariables);
+    return (scriptedClass.superClass != null
+      && Type.getClass(scriptedClass.superClass) != ScriptedClass) ? scriptedClass.superClass : scriptedClass;
   }
 
   public function getStatic(context:Context, field:String):Dynamic

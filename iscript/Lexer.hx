@@ -49,7 +49,7 @@ class Lexer
   {
     if (isEof()) return makeToken(TKEof, pos);
 
-    if (curFormattedString == null)
+    if (curFormattedString == null || curFormattedString.inFormat == true)
     {
       while ((curChar >= '\t'.code && curChar <= '\r'.code) || (curChar == ' '.code))
       {

@@ -2,4 +2,5 @@
 -dce no
 -lib utest
 -D hscriptPos
+--macro iscript.macros.ScriptImplMacro.build([])
 --interp

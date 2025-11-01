@@ -102,13 +102,21 @@ class Compiler
                   canAccessInstanceFields = !field.access.contains(AStatic);
 
                   var action = generateAction(module, cls, expr);
-
+                  var defaultArgIndices:Array<Int> = [];
+                  var defaultArgActions:Array<Null<ScriptedAction>> = [];
+                  for (i => arg in args)
+                  {
+                    if (arg.expr != null) defaultArgIndices.push(i);
+                    defaultArgActions.push(arg.expr != null ? generateAction(module, cls, arg.expr) : null);
+                  }
                   if (field.access.contains(AStatic))
                   {
                     var staticFunction:ScriptedFunction = (context, args) -> {
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
                       context.stack.baseIndex = context.stack.length;
+                      for (i in defaultArgIndices)
+                        args[i] ??= defaultArgActions[i](context);
                       for (arg in args)
                         context.stack.push(arg);
                       var result:Dynamic = action(context);
@@ -125,6 +133,8 @@ class Compiler
                       var oldBaseIndex:Int = context.stack.baseIndex;
                       var oldLength:Int = context.stack.length;
                       context.stack.baseIndex = context.stack.length;
+                      for (i in defaultArgIndices)
+                        args[i] ??= defaultArgActions[i](context);
                       for (arg in args)
                         context.stack.push(arg);
                       var result:Dynamic = action(context);
@@ -340,8 +350,10 @@ class Compiler
             switch (superType)
             {
               case RTNativeClass(superClass):
+                var superClass:Class<Dynamic> = Type.resolveClass('${Type.getClassName(superClass)}_ScriptImpl_');
                 return (context) -> {
-                  var args:Array<Dynamic> = [for (action in actionArgs) action(context)];
+                  var args:Array<Dynamic> = [context.curProxy, context];
+                  args = args.concat([for (action in actionArgs) action(context)]);
                   context.curProxy.superClass = Type.createInstance(superClass, args);
                   return null;
                 }
@@ -395,6 +407,13 @@ class Compiler
         var oldStackBaseIndex:Int = baseIndex;
         var oldStackLength:Int = stack.length;
         baseIndex = stack.length;
+        var defaultArgIndices:Array<Int> = [];
+        var defaultArgActions:Array<Null<ScriptedAction>> = [];
+        for (i => arg in args)
+        {
+          if (arg.expr != null) defaultArgIndices.push(i);
+          defaultArgActions.push(arg.expr != null ? generateAction(module, cls, arg.expr) : null);
+        }
         for (arg in args)
           stack.push(arg.name);
         var action1:ScriptedAction = generateAction(module, cls, expr1);
@@ -405,6 +424,8 @@ class Compiler
           var oldBaseIndex:Int = context.stack.baseIndex;
           var oldLength:Int = context.stack.length;
           context.stack.baseIndex = context.stack.length;
+          for (i in defaultArgIndices)
+            args[i] ??= defaultArgActions[i](context);
           for (arg in args)
             context.stack.push(arg);
           var result:Dynamic = action1(context);
