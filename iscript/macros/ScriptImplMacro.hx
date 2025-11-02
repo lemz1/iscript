@@ -53,8 +53,8 @@ class ScriptImplMacro
 
             var scriptedFields:Array<Field> = (macro class
               {
-                var scriptedClass:iscript.ScriptedClass;
-                var context:iscript.Context;
+                var __scriptedClass:iscript.ScriptedClass;
+                var __context:iscript.Context;
               }).fields;
 
             var constructor:Null<ClassField> = null;
@@ -73,8 +73,8 @@ class ScriptImplMacro
                 var argsString:String = [for (arg in args) arg.name].join(', ');
                 var superCall:Expr = Context.parse('super(${argsString})', Context.currentPos());
                 var fieldArgs = [
-                  {name: 'scriptedClass', opt: false, type: (macro :iscript.ScriptedClass)},
-                  {name: 'context', opt: false, type: (macro :iscript.Context)}
+                  {name: '__scriptedClass', opt: false, type: (macro :iscript.ScriptedClass)},
+                  {name: '__context', opt: false, type: (macro :iscript.Context)}
                 ];
                 fieldArgs = fieldArgs.concat([
                   for (arg in args)
@@ -88,8 +88,8 @@ class ScriptImplMacro
                         args: fieldArgs,
                         expr: macro
                         {
-                          this.scriptedClass = scriptedClass;
-                          this.context = context;
+                          this.__scriptedClass = __scriptedClass;
+                          this.__context = __context;
                           ${superCall};
                         }
                       }),
@@ -109,14 +109,14 @@ class ScriptImplMacro
                     expr: macro
                     {
                       @:privateAccess {
-                        var scriptedFun = scriptedClass.functions.get('toString');
+                        var scriptedFun = __scriptedClass.functions.get('toString');
                         if (scriptedFun != null)
                         {
-                          return scriptedFun(scriptedClass, context, []);
+                          return scriptedFun(__scriptedClass, __context, []);
                         }
                         else
                         {
-                          return scriptedClass.toString();
+                          return __scriptedClass.toString();
                         }
                       }
                     }
@@ -157,7 +157,7 @@ class ScriptImplMacro
                   var returnString:String = needsReturn ? 'return ' : '';
                   var argsString:String = [for (arg in args) arg.name].join(', ');
                   var superCall:Expr = Context.parse('${returnString}super.${field.name}(${argsString})', Context.currentPos());
-                  var scriptCall:Expr = Context.parse('${returnString}scriptedFun(scriptedClass, context, [${argsString}])', Context.currentPos());
+                  var scriptCall:Expr = Context.parse('${returnString}scriptedFun(__scriptedClass, __context, [${argsString}])', Context.currentPos());
 
                   var scriptedField:Field =
                     {
@@ -170,7 +170,7 @@ class ScriptImplMacro
                         expr: macro
                         {
                           @:privateAccess {
-                            var scriptedFun = scriptedClass.functions.get($v{field.name});
+                            var scriptedFun = __scriptedClass.functions.get($v{field.name});
                             if (scriptedFun != null)
                             {
                               ${scriptCall}
