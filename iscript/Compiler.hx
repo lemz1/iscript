@@ -1191,16 +1191,54 @@ class Compiler
           }
         }
 
-        var action1:ScriptedAction = generateAction(module, cls, expr1);
-        return (context) -> {
-          var object:Dynamic = action1(context);
-          if (object == null)
-          {
-            if (isSafe) return null;
-            else
-              throw error('Field access on null', expr1.pos, module);
-          }
-          return Std.isOfType(object, ScriptedClass) ? object.get(context, field) : Reflect.getProperty(object, field);
+        switch (expr1.expr)
+        {
+          case EIdent('super'):
+            if (!canAccessInstanceFields) return error('Cannot access super here', expr.pos, module);
+            if (cls.superClass == null) return error('Class does not have a super class', expr.pos, module);
+            var path:String = getPath(cls.superClass.pack, cls.superClass.name);
+            var superType:ResolvedType = resolveType(path, module);
+            switch (superType)
+            {
+              case RTNativeClass(_):
+                var field:String = '__super_${field}';
+                return (context) -> {
+                  var object:Dynamic = context.curProxy.superClass;
+                  if (object == null)
+                  {
+                    if (isSafe) return null;
+                    else
+                      throw error('Super class has not been initialized yet', expr1.pos, module);
+                  }
+                  return Reflect.getProperty(object, field);
+                }
+
+              default:
+                return (context) -> {
+                  var object:Dynamic = context.curProxy.superClass;
+                  if (object == null)
+                  {
+                    if (isSafe) return null;
+                    else
+                      throw error('Super class has not been initialized yet', expr1.pos, module);
+                  }
+                  return object.get(context, field);
+                }
+            }
+            return null;
+
+          default:
+            var action1:ScriptedAction = generateAction(module, cls, expr1);
+            return (context) -> {
+              var object:Dynamic = action1(context);
+              if (object == null)
+              {
+                if (isSafe) return null;
+                else
+                  throw error('Field access on null', expr1.pos, module);
+              }
+              return Std.isOfType(object, ScriptedClass) ? object.get(context, field) : Reflect.getProperty(object, field);
+            }
         }
 
       default:

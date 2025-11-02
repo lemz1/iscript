@@ -55,7 +55,6 @@ class ScriptImplMacro
               {
                 var scriptedClass:iscript.ScriptedClass;
                 var context:iscript.Context;
-                var skipScriptedFun:Bool = false;
               }).fields;
 
             var constructor:Null<ClassField> = null;
@@ -111,15 +110,13 @@ class ScriptImplMacro
                     {
                       @:privateAccess {
                         var scriptedFun = scriptedClass.functions.get('toString');
-                        if (scriptedFun != null && !skipScriptedFun)
+                        if (scriptedFun != null)
                         {
-                          skipScriptedFun = true;
-                          scriptedFun(scriptedClass, context, []);
+                          return scriptedFun(scriptedClass, context, []);
                         }
                         else
                         {
-                          skipScriptedFun = false;
-                          scriptedClass.toString();
+                          return scriptedClass.toString();
                         }
                       }
                     }
@@ -174,14 +171,12 @@ class ScriptImplMacro
                         {
                           @:privateAccess {
                             var scriptedFun = scriptedClass.functions.get($v{field.name});
-                            if (scriptedFun != null && !skipScriptedFun)
+                            if (scriptedFun != null)
                             {
-                              skipScriptedFun = true;
                               ${scriptCall}
                             }
                             else
                             {
-                              skipScriptedFun = false;
                               ${superCall}
                             }
                           }
@@ -192,6 +187,28 @@ class ScriptImplMacro
                     }
 
                   scriptedFields.push(scriptedField);
+
+                  var superField:Field =
+                    {
+                      name: '__super_${field.name}',
+                      kind: FFun(
+                        {
+                          args: [
+                            for (arg in args)
+                              {name: arg.name, opt: arg.opt, type: arg.t.toString() == 'Dynamic' ? (macro :Dynamic) : null}
+                          ],
+                          expr: macro
+                          {
+                            @:privateAccess {
+                              ${superCall}
+                            }
+                          }
+                        }),
+                      access: [APrivate],
+                      pos: Context.currentPos(),
+                    }
+
+                  scriptedFields.push(superField);
 
                 default:
               }
