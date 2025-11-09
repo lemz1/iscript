@@ -44,7 +44,7 @@ class StaticFinalVariablesMacro
         var staticFinalVariablesMacroCls:ClassType = switch (staticFinalVariablesMacroType)
         {
           case TInst(_.get() => cls, _): cls;
-          default: throw 'iscript.MacroData is not a class';
+          default: throw 'iscript.macros.StaticFinalVariablesMacro is not a class';
         }
         staticFinalVariablesMacroCls.meta.remove('staticFinalVariables');
         staticFinalVariablesMacroCls.meta.add('staticFinalVariables', staticFinalVariablesMeta, Context.currentPos());
