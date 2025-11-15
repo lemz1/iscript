@@ -1008,7 +1008,7 @@ class Compiler
   {
     var type:Null<Enum<Dynamic>> = Type.resolveEnum(path);
     if (type != null) return RTNativeEnum(type);
-    var type:Null<Class<Dynamic>> = Type.resolveClass(path);
+    var type:Null<Class<Dynamic>> = Type.resolveClass(path) ?? MacroData.abstracts.get(path);
     if (type != null) return RTNativeClass(type);
     var type:Null<ModuleType> = scriptedTypes.get(path);
     if (type != null) return RTScriptedType(type);
@@ -1020,7 +1020,7 @@ class Compiler
       {
         var type:Null<Enum<Dynamic>> = Type.resolveEnum(importedPath);
         if (type != null) return RTNativeEnum(type);
-        var type:Null<Class<Dynamic>> = Type.resolveClass(importedPath);
+        var type:Null<Class<Dynamic>> = Type.resolveClass(importedPath) ?? MacroData.abstracts.get(importedPath);
         if (type != null) return RTNativeClass(type);
         var type:Null<ModuleType> = scriptedTypes.get(importedPath);
         if (type != null) return RTScriptedType(type);
@@ -1031,7 +1031,7 @@ class Compiler
         var starPath:String = '${starPack}.${path}';
         var type:Null<Enum<Dynamic>> = Type.resolveEnum(starPath);
         if (type != null) return RTNativeEnum(type);
-        var type:Null<Class<Dynamic>> = Type.resolveClass(starPath);
+        var type:Null<Class<Dynamic>> = Type.resolveClass(starPath) ?? MacroData.abstracts.get(starPath);
         if (type != null) return RTNativeClass(type);
         var type:Null<ModuleType> = scriptedTypes.get(starPath);
         if (type != null) return RTScriptedType(type);
@@ -1131,7 +1131,7 @@ class Compiler
                 }
                 else
                 {
-                  return error('Class ${path} does not have static field ${field}', expr.pos, module);
+                  return error('Class ${path} does not have static field ${field}: ${Type.getClassFields(cls1)}', expr.pos, module);
                 }
 
               case RTNativeEnum(enm):
